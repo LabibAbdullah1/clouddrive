@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"clouddrive/server/internal/db"
@@ -252,5 +255,138 @@ func TestLoginRateLimit(t *testing.T) {
 	_ = r.Body.Close()
 	if r.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("expected 429 rate limit, got %d", r.StatusCode)
+	}
+}
+
+func TestWebCRUDQuotaAndShareLinks(t *testing.T) {
+	ts, _ := setupTestAPI(t, 20)
+	client := ts.Client()
+
+	// Login
+	loginBody := []byte(`{"username":"admin","password":"secret123","client_id":"web-1","device_name":"Browser"}`)
+	resp, err := client.Post(ts.URL+"/api/v1/auth/login", "application/json", bytes.NewReader(loginBody))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("login failed: resp=%v err=%v", resp, err)
+	}
+	var loginRes struct {
+		AccessToken string `json:"access_token"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&loginRes)
+	_ = resp.Body.Close()
+
+	doAuth := func(method, path string, body io.Reader, ctype string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest(method, ts.URL+path, body)
+		req.Header.Set("Authorization", "Bearer "+loginRes.AccessToken)
+		req.Header.Set("X-Client-ID", "web-1")
+		if ctype != "" {
+			req.Header.Set("Content-Type", ctype)
+		}
+		r, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		return r
+	}
+
+	// 1. Quota returns real disk bytes
+	qr := doAuth(http.MethodGet, "/api/v1/storage/quota", nil, "")
+	if qr.StatusCode != http.StatusOK {
+		t.Fatalf("quota status=%d", qr.StatusCode)
+	}
+	var q struct {
+		TotalBytes uint64 `json:"total_bytes"`
+		FreeBytes  uint64 `json:"free_bytes"`
+	}
+	_ = json.NewDecoder(qr.Body).Decode(&q)
+	_ = qr.Body.Close()
+	if q.TotalBytes == 0 {
+		t.Fatal("expected non-zero total_bytes from quota endpoint")
+	}
+
+	// 2. Multipart web upload
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("path", "docs")
+	fw, _ := mw.CreateFormFile("file", "shared.txt")
+	_, _ = fw.Write([]byte("halo share"))
+	_ = mw.Close()
+
+	ur := doAuth(http.MethodPost, "/api/v1/files/upload", &buf, mw.FormDataContentType())
+	if ur.StatusCode != http.StatusOK {
+		t.Fatalf("web upload status=%d", ur.StatusCode)
+	}
+	var up struct {
+		FileID string `json:"file_id"`
+	}
+	_ = json.NewDecoder(ur.Body).Decode(&up)
+	_ = ur.Body.Close()
+
+	// 3. Create public share link (no password)
+	shBody := []byte(fmt.Sprintf(`{"file_id":"%s","expires_in_hours":24}`, up.FileID))
+	sr := doAuth(http.MethodPost, "/api/v1/shares", bytes.NewReader(shBody), "application/json")
+	if sr.StatusCode != http.StatusCreated {
+		t.Fatalf("create share status=%d", sr.StatusCode)
+	}
+	var shRes struct {
+		ShareID   string `json:"share_id"`
+		SharePath string `json:"share_path"`
+	}
+	_ = json.NewDecoder(sr.Body).Decode(&shRes)
+	_ = sr.Body.Close()
+
+	// Public download works without auth
+	dl, err := client.Get(ts.URL + shRes.SharePath + "/download")
+	if err != nil || dl.StatusCode != http.StatusOK {
+		t.Fatalf("public share download failed: resp=%v err=%v", dl, err)
+	}
+	dlData, _ := io.ReadAll(dl.Body)
+	_ = dl.Body.Close()
+	if string(dlData) != "halo share" {
+		t.Fatalf("unexpected share content: %q", dlData)
+	}
+
+	// 4. Create password-protected share link
+	shPwBody := []byte(fmt.Sprintf(`{"file_id":"%s","expires_in_hours":24,"password":"rahasia"}`, up.FileID))
+	sr2 := doAuth(http.MethodPost, "/api/v1/shares", bytes.NewReader(shPwBody), "application/json")
+	var shPwRes struct {
+		ShareID   string `json:"share_id"`
+		SharePath string `json:"share_path"`
+	}
+	_ = json.NewDecoder(sr2.Body).Decode(&shPwRes)
+	_ = sr2.Body.Close()
+
+	// Direct download without password rejected with 401
+	unauthDL, _ := client.Get(ts.URL + shPwRes.SharePath + "/download")
+	_ = unauthDL.Body.Close()
+	if unauthDL.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for protected share, got %d", unauthDL.StatusCode)
+	}
+
+	// Unlock with valid password succeeds
+	form := url.Values{"password": {"rahasia"}}
+	okUnlock, _ := client.Post(ts.URL+shPwRes.SharePath+"/unlock", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	unlockBytes, _ := io.ReadAll(okUnlock.Body)
+	_ = okUnlock.Body.Close()
+	if okUnlock.StatusCode != http.StatusOK || string(unlockBytes) != "halo share" {
+		t.Fatalf("unlock failed: status=%d body=%q", okUnlock.StatusCode, unlockBytes)
+	}
+
+	// 5. Revoke share -> 404
+	rev := doAuth(http.MethodDelete, "/api/v1/shares/"+shRes.ShareID, nil, "")
+	_ = rev.Body.Close()
+	afterRev, _ := client.Get(ts.URL + shRes.SharePath + "/download")
+	_ = afterRev.Body.Close()
+	if afterRev.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 after revoke, got %d", afterRev.StatusCode)
+	}
+
+	// 6. Delete -> Trash -> Purge
+	del := doAuth(http.MethodDelete, "/api/v1/files/"+up.FileID+"?base_version=1", nil, "")
+	_ = del.Body.Close()
+	purge := doAuth(http.MethodDelete, "/api/v1/files/"+up.FileID+"/purge", nil, "")
+	_ = purge.Body.Close()
+	if purge.StatusCode != http.StatusNoContent {
+		t.Fatalf("purge status=%d", purge.StatusCode)
 	}
 }

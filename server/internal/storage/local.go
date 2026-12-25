@@ -31,6 +31,11 @@ type BlobStore interface {
 	Assemble(uploadID string, totalChunks int, relPath, expectedSHA256 string) (int64, string, error)
 	MoveBlob(oldRelPath, newRelPath string) error
 	OpenBlob(relPath string) (*os.File, os.FileInfo, error)
+	WriteBlobStream(relPath string, r io.Reader) (int64, string, error)
+	MoveToTrash(fileID, relPath string) error
+	RestoreFromTrash(fileID, relPath string) error
+	DeleteTrash(fileID, relPath string) error
+	RootDir() string
 	DeleteBlob(relPath string) error
 	CleanupUpload(uploadID string) error
 	SweepExpiredChunks(ttl time.Duration) (int, error)
@@ -42,6 +47,7 @@ type LocalStore struct {
 	blobsDir  string
 	chunksDir string
 	tmpDir    string
+	trashDir  string
 }
 
 func NewLocalStore(rootDir string) *LocalStore {
@@ -50,11 +56,16 @@ func NewLocalStore(rootDir string) *LocalStore {
 		blobsDir:  filepath.Join(rootDir, "blobs"),
 		chunksDir: filepath.Join(rootDir, ".chunks"),
 		tmpDir:    filepath.Join(rootDir, ".tmp"),
+		trashDir:  filepath.Join(rootDir, ".trash"),
 	}
 }
 
+func (l *LocalStore) RootDir() string {
+	return l.rootDir
+}
+
 func (l *LocalStore) EnsureDirs() error {
-	for _, d := range []string{l.rootDir, l.blobsDir, l.chunksDir, l.tmpDir} {
+	for _, d := range []string{l.rootDir, l.blobsDir, l.chunksDir, l.tmpDir, l.trashDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
 		}
@@ -250,6 +261,76 @@ func (l *LocalStore) OpenBlob(relPath string) (*os.File, os.FileInfo, error) {
 		return nil, nil, err
 	}
 	return f, info, nil
+}
+
+func (l *LocalStore) WriteBlobStream(relPath string, r io.Reader) (int64, string, error) {
+	destPath, err := l.safeBlobPath(relPath)
+	if err != nil {
+		return 0, "", err
+	}
+	tmpFile, err := os.CreateTemp(l.tmpDir, "upload-*")
+	if err != nil {
+		return 0, "", err
+	}
+	tmpPath := tmpFile.Name()
+	h := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(tmpFile, h), r)
+	closeErr := tmpFile.Close()
+	if copyErr != nil || closeErr != nil {
+		_ = os.Remove(tmpPath)
+		if copyErr != nil {
+			return 0, "", copyErr
+		}
+		return 0, "", closeErr
+	}
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		_ = os.Remove(tmpPath)
+		return 0, "", err
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return 0, "", err
+	}
+	return n, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func (l *LocalStore) MoveToTrash(fileID, relPath string) error {
+	src, err := l.safeBlobPath(relPath)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(src); os.IsNotExist(err) {
+		return nil
+	}
+	if err := os.MkdirAll(l.trashDir, 0o755); err != nil {
+		return err
+	}
+	dst := filepath.Join(l.trashDir, fmt.Sprintf("%s_%s", fileID, filepath.Base(src)))
+	return os.Rename(src, dst)
+}
+
+func (l *LocalStore) RestoreFromTrash(fileID, relPath string) error {
+	dst, err := l.safeBlobPath(relPath)
+	if err != nil {
+		return err
+	}
+	src := filepath.Join(l.trashDir, fmt.Sprintf("%s_%s", fileID, filepath.Base(dst)))
+	if _, err := os.Stat(src); os.IsNotExist(err) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(src, dst)
+}
+
+func (l *LocalStore) DeleteTrash(fileID, relPath string) error {
+	p := filepath.Join(l.trashDir, fmt.Sprintf("%s_%s", fileID, filepath.Base(relPath)))
+	err := os.Remove(p)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
 }
 
 func (l *LocalStore) DeleteBlob(relPath string) error {

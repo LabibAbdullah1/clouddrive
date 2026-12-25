@@ -82,10 +82,24 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/upload/complete", s.requireAuth(s.handleUploadComplete))
 	s.mux.HandleFunc("DELETE /api/v1/upload/{upload_id}", s.requireAuth(s.handleUploadAbort))
 
+	s.mux.HandleFunc("GET /api/v1/storage/quota", s.requireAuth(s.handleStorageQuota))
+	s.mux.HandleFunc("GET /api/v1/files", s.requireAuth(s.handleListFiles))
+	s.mux.HandleFunc("GET /api/v1/files/trash", s.requireAuth(s.handleListTrash))
+	s.mux.HandleFunc("POST /api/v1/files/upload", s.requireAuth(s.handleWebUpload))
 	s.mux.HandleFunc("GET /api/v1/files/download", s.requireAuth(s.handleDownload))
 	s.mux.HandleFunc("POST /api/v1/files/rename", s.requireAuth(s.handleRename))
 	s.mux.HandleFunc("DELETE /api/v1/files/{file_id}", s.requireAuth(s.handleDelete))
+	s.mux.HandleFunc("DELETE /api/v1/files/{file_id}/purge", s.requireAuth(s.handlePurge))
 	s.mux.HandleFunc("POST /api/v1/files/{file_id}/restore", s.requireAuth(s.handleRestore))
+
+	s.mux.HandleFunc("POST /api/v1/shares", s.requireAuth(s.handleCreateShare))
+	s.mux.HandleFunc("GET /api/v1/shares", s.requireAuth(s.handleListShares))
+	s.mux.HandleFunc("DELETE /api/v1/shares/{share_id}", s.requireAuth(s.handleRevokeShare))
+
+	// Public share link routes (no bearer token required).
+	s.mux.HandleFunc("GET /s/{token}", s.handleSharePage)
+	s.mux.HandleFunc("POST /s/{token}/unlock", s.handleShareUnlock)
+	s.mux.HandleFunc("GET /s/{token}/download", s.handleShareDownload)
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
@@ -522,6 +536,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to delete file", true)
 		return
 	}
+	_ = s.store.MoveToTrash(res.File.FileID, res.File.RelPath)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"file_id":     res.File.FileID,
 		"is_deleted":  true,
@@ -547,6 +562,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to restore file", true)
 		return
 	}
+	_ = s.store.RestoreFromTrash(res.File.FileID, res.File.RelPath)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"file_id":  res.File.FileID,
 		"rel_path": res.File.RelPath,

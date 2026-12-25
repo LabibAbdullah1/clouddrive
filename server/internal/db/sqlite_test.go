@@ -141,3 +141,68 @@ func TestUploadSessionIdempotencyAndExpiry(t *testing.T) {
 		t.Fatalf("ExpireUploadSessions: expired=%v err=%v", expired, err)
 	}
 }
+
+func TestShareLinksAndListFiles(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	u, err := s.CreateUser(ctx, "owner", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := s.UpsertFileTx(ctx, "photos/pic.png", 42, "sha_pic", 0, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	active, err := s.ListActiveFiles(ctx)
+	if err != nil || len(active) != 1 {
+		t.Fatalf("ListActiveFiles: %+v err=%v", active, err)
+	}
+
+	exp := time.Now().UTC().Add(time.Hour)
+	sh, err := s.CreateShareLink(ctx, ShareLink{
+		FileID:      f.File.FileID,
+		CreatedBy:   u.UserID,
+		TokenPrefix: "abcd1234",
+		TokenHash:   "tokhash_1",
+		ExpiresAt:   &exp,
+	})
+	if err != nil {
+		t.Fatalf("CreateShareLink: %v", err)
+	}
+
+	got, err := s.GetActiveShareByTokenHash(ctx, "tokhash_1")
+	if err != nil || got.RelPath != "photos/pic.png" {
+		t.Fatalf("GetActiveShareByTokenHash: %+v err=%v", got, err)
+	}
+	s.IncrementShareDownload(ctx, sh.ShareID)
+
+	list, err := s.ListShareLinks(ctx, u.UserID)
+	if err != nil || len(list) != 1 || list[0].DownloadCount != 1 {
+		t.Fatalf("ListShareLinks: %+v err=%v", list, err)
+	}
+
+	if err := s.RevokeShareLink(ctx, sh.ShareID, u.UserID); err != nil {
+		t.Fatalf("RevokeShareLink: %v", err)
+	}
+	if _, err := s.GetActiveShareByTokenHash(ctx, "tokhash_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound after revoke, got %v", err)
+	}
+
+	// Soft delete -> list trash -> purge
+	if _, err := s.SoftDeleteFileTx(ctx, f.File.FileID, 1, 30, "web"); err != nil {
+		t.Fatal(err)
+	}
+	trash, err := s.ListDeletedFiles(ctx)
+	if err != nil || len(trash) != 1 {
+		t.Fatalf("ListDeletedFiles: %+v err=%v", trash, err)
+	}
+	if _, err := s.PurgeFileTx(ctx, f.File.FileID); err != nil {
+		t.Fatalf("PurgeFileTx: %v", err)
+	}
+	trash, _ = s.ListDeletedFiles(ctx)
+	if len(trash) != 0 {
+		t.Fatalf("expected empty trash after purge, got %d", len(trash))
+	}
+}

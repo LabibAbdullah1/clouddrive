@@ -18,6 +18,7 @@ import (
 	"clouddrive/server/internal/db"
 	"clouddrive/server/internal/storage"
 	"clouddrive/server/internal/webdav"
+	"clouddrive/server/internal/webui"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -79,7 +80,15 @@ func runServe(args []string) {
 	apiSrv := api.NewServer(store, blobs, cfg)
 
 	rootMux := http.NewServeMux()
-	rootMux.Handle("/", apiSrv.Handler())
+	apiHandler := apiSrv.Handler()
+	uiHandler := webui.Handler()
+	rootMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+			uiHandler.ServeHTTP(w, r)
+			return
+		}
+		apiHandler.ServeHTTP(w, r)
+	})
 	if *enableWebDAV {
 		rootMux.Handle("/webdav/", webdav.NewHandler(store, *dataDir, cfg.TrashRetentionDays))
 	}

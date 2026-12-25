@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CloudDrive</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --danger: #dc2626;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    button, input, select { font: inherit; }
+    .hidden { display: none !important; }
+
+    /* Login */
+    #login-view {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+    }
+    .brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+    .brand-badge {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: linear-gradient(180deg, #2a84ff, #114ac4);
+      display: grid; place-items: center; color: #fff; font-weight: 700;
+    }
+    .login-card h1 { margin: 0; font-size: 19px; }
+    .login-card p { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+    label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+    input[type=text], input[type=password], select {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--border);
+      border-radius: 8px; background: #fff; color: var(--text); outline: none;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+      background: #fff; color: var(--text); font-weight: 500; cursor: pointer;
+    }
+    .btn:hover { background: #f8fafc; }
+    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-danger { color: var(--danger); border-color: #fecaca; }
+    .btn-danger:hover { background: #fef2f2; }
+    .btn-sm { padding: 5px 9px; font-size: 12px; }
+    .err { color: var(--danger); font-size: 12px; margin-top: 8px; }
+
+    /* App Layout */
+    #app-view { display: grid; grid-template-columns: 230px 1fr; min-height: 100vh; }
+    aside {
+      background: var(--surface); border-right: 1px solid var(--border);
+      padding: 18px 14px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .nav-btn {
+      width: 100%; text-align: left; padding: 9px 12px; border: 0; border-radius: 8px;
+      background: transparent; color: var(--muted); font-weight: 500; cursor: pointer;
+    }
+    .nav-btn.active { background: #eff6ff; color: var(--accent); font-weight: 600; }
+    .nav-btn:hover:not(.active) { background: #f8fafc; color: var(--text); }
+    .quota-box {
+      margin-top: auto; padding: 12px; border: 1px solid var(--border);
+      border-radius: 10px; background: var(--bg);
+    }
+    .quota-bar { height: 6px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin: 8px 0 6px; }
+    .quota-fill { height: 100%; background: var(--accent); width: 0%; }
+    .quota-text { font-size: 12px; color: var(--muted); }
+
+    main { padding: 20px 24px; max-width: 1120px; width: 100%; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 16px;
+    }
+    .breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 15px; font-weight: 600; }
+    .breadcrumbs button { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+    .breadcrumbs button:hover { background: #eff6ff; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .search-input { width: 210px !important; }
+
+    .table-wrap {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; overflow: hidden;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+    th { font-size: 12px; font-weight: 600; color: var(--muted); background: #f8fafc; }
+    tr:last-child td { border-bottom: 0; }
+    tr:hover td { background: #f8fafc; }
+    .name-cell { display: flex; align-items: center; gap: 8px; font-weight: 500; word-break: break-word; }
+    .folder-link { color: var(--text); text-decoration: none; cursor: pointer; border: 0; background: none; padding: 0; font-weight: 600; }
+    .folder-link:hover { color: var(--accent); }
+    .row-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+    .empty { text-align: center; color: var(--muted); padding: 42px 16px; }
+    .drop-active { outline: 2px dashed var(--accent); outline-offset: -4px; background: #eff6ff !important; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, .45);
+      display: grid; place-items: center; padding: 16px; z-index: 50;
+    }
+    .modal {
+      width: 100%; max-width: 440px; background: #fff; border-radius: 12px;
+      padding: 20px; border: 1px solid var(--border);
+    }
+    .modal h2 { margin: 0 0 10px; font-size: 16px; }
+    .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .share-result {
+      margin-top: 12px; padding: 10px; background: #f0fdf4;
+      border: 1px solid #bbf7d0; border-radius: 8px; font-size: 12px; word-break: break-all;
+    }
+
+    @media (max-width: 760px) {
+      #app-view { grid-template-columns: 1fr; }
+      aside { border-right: 0; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; align-items: center; }
+      .nav-btn { width: auto; }
+      .quota-box { margin-top: 0; width: 100%; }
+      main { padding: 14px; }
+      .search-input { width: 100% !important; }
+      th.hide-sm, td.hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <section id="login-view">
+    <div class="login-card">
+      <div class="brand-row">
+        <div class="brand-badge">C</div>
+        <h1>CloudDrive</h1>
+      </div>
+      <p>Masuk untuk mengelola file dan tautan berbagi.</p>
+      <form id="login-form">
+        <label for="u">Username</label>
+        <input id="u" type="text" autocomplete="username" required value="admin">
+        <label for="p">Password</label>
+        <input id="p" type="password" autocomplete="current-password" required>
+        <div style="margin-top:16px">
+          <button class="btn btn-primary" style="width:100%" type="submit">Masuk</button>
+        </div>
+        <div id="login-err" class="err hidden"></div>
+      </form>
+    </div>
+  </section>
+
+  <section id="app-view" class="hidden">
+    <aside>
+      <div class="brand-row" style="margin-bottom:8px;padding:0 6px">
+        <div class="brand-badge" style="width:28px;height:28px;font-size:13px">C</div>
+        <strong>CloudDrive</strong>
+      </div>
+      <button class="nav-btn active" data-tab="files">Files</button>
+      <button class="nav-btn" data-tab="shares">Shared Links</button>
+      <button class="nav-btn" data-tab="trash">Trash</button>
+      <button class="nav-btn" id="logout-btn" style="color:var(--danger)">Keluar</button>
+      <div class="quota-box">
+        <div style="font-size:12px;font-weight:600">Penyimpanan Server</div>
+        <div class="quota-bar"><div class="quota-fill" id="quota-fill"></div></div>
+        <div class="quota-text" id="quota-text">Memuat...</div>
+      </div>
+    </aside>
+
+    <main>
+      <div class="topbar">
+        <div class="breadcrumbs" id="breadcrumbs"></div>
+        <div class="actions">
+          <input id="search" class="search-input" type="text" placeholder="Cari file...">
+          <button class="btn" id="refresh-btn">Refresh</button>
+          <button class="btn btn-primary" id="upload-btn">Upload File</button>
+          <input id="file-input" type="file" multiple class="hidden">
+        </div>
+      </div>
+
+      <div class="table-wrap" id="drop-zone">
+        <table>
+          <thead id="thead"></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </main>
+  </section>
+
+  <div id="share-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h2>Bagikan File</h2>
+      <div id="share-file-name" style="font-size:13px;color:var(--muted);margin-bottom:8px"></div>
+      <label for="share-exp">Masa berlaku</label>
+      <select id="share-exp">
+        <option value="24">1 hari</option>
+        <option value="168" selected>7 hari</option>
+        <option value="720">30 hari</option>
+        <option value="0">Tanpa batas</option>
+      </select>
+      <label for="share-pw">Password (opsional)</label>
+      <input id="share-pw" type="password" placeholder="Kosongkan jika publik">
+      <div id="share-out" class="share-result hidden"></div>
+      <div class="modal-foot">
+        <button class="btn" id="share-close">Tutup</button>
+        <button class="btn btn-primary" id="share-create">Buat Link</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const state = {
+  token: localStorage.getItem('cd_token') || '',
+  clientId: localStorage.getItem('cd_client_id') || ('web-' + Math.random().toString(36).slice(2, 10)),
+  tab: 'files',
+  cwd: '',
+  files: [],
+  trash: [],
+  shares: [],
+  shareTarget: null,
+};
+localStorage.setItem('cd_client_id', state.clientId);
+
+const $ = id => document.getElementById(id);
+const fmtBytes = b => {
+  if (!b || b < 1024) return (b || 0) + ' B';
+  const u = ['KB','MB','GB','TB']; let i = -1;
+  do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
+  return b.toFixed(1) + ' ' + u[i];
+};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function apiFetch(url, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {});
+  if (state.token) {
+    headers['Authorization'] = 'Bearer ' + state.token;
+    headers['X-Client-ID'] = state.clientId;
+  }
+  const res = await fetch(url, Object.assign({}, opts, { headers }));
+  if (res.status === 401 && url !== '/api/v1/auth/login') {
+    logout();
+    throw new Error('Sesi berakhir, silakan login ulang.');
+  }
+  return res;
+}
+
+function showView(loggedIn) {
+  $('login-view').classList.toggle('hidden', loggedIn);
+  $('app-view').classList.toggle('hidden', !loggedIn);
+}
+
+function logout() {
+  state.token = '';
+  localStorage.removeItem('cd_token');
+  showView(false);
+}
+
+$('login-form').onsubmit = async e => {
+  e.preventDefault();
+  $('login-err').classList.add('hidden');
+  try {
+    const res = await apiFetch('/api/v1/auth/login', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        username: $('u').value.trim(),
+        password: $('p').value,
+        client_id: state.clientId,
+        device_name: 'Web Browser',
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || 'Login gagal');
+    state.token = data.access_token;
+    localStorage.setItem('cd_token', state.token);
+    showView(true);
+    await refreshAll();
+  } catch (err) {
+    $('login-err').textContent = err.message;
+    $('login-err').classList.remove('hidden');
+  }
+};
+
+$('logout-btn').onclick = async () => {
+  try { await apiFetch('/api/v1/auth/logout', { method: 'POST' }); } catch {}
+  logout();
+};
+
+document.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.nav-btn[data-tab]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.tab = btn.dataset.tab;
+    render();
+  };
+});
+
+$('refresh-btn').onclick = () => refreshAll();
+$('search').oninput = () => render();
+$('upload-btn').onclick = () => $('file-input').click();
+$('file-input').onchange = e => uploadFiles(e.target.files);
+
+const dz = $('drop-zone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drop-active'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drop-active'));
+dz.addEventListener('drop', e => {
+  e.preventDefault();
+  dz.classList.remove('drop-active');
+  if (state.tab === 'files' && e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+});
+
+async function uploadFiles(fileList) {
+  for (const f of fileList) {
+    const fd = new FormData();
+    fd.append('file', f);
+    fd.append('path', state.cwd);
+    await apiFetch('/api/v1/files/upload', { method: 'POST', body: fd });
+  }
+  $('file-input').value = '';
+  await refreshAll();
+}
+
+async function refreshAll() {
+  const [fRes, tRes, sRes, qRes] = await Promise.all([
+    apiFetch('/api/v1/files'),
+    apiFetch('/api/v1/files/trash'),
+    apiFetch('/api/v1/shares'),
+    apiFetch('/api/v1/storage/quota'),
+  ]);
+  if (fRes.ok) state.files = (await fRes.json()).files || [];
+  if (tRes.ok) state.trash = (await tRes.json()).files || [];
+  if (sRes.ok) state.shares = (await sRes.json()).shares || [];
+  if (qRes.ok) {
+    const q = await qRes.json();
+    const pct = q.total_bytes ? Math.min(100, Math.round((q.used_bytes / q.total_bytes) * 100)) : 0;
+    $('quota-fill').style.width = pct + '%';
+    $('quota-text').textContent = `${fmtBytes(q.free_bytes)} bebas dari ${fmtBytes(q.total_bytes)}`;
+  }
+  render();
+}
+
+function renderBreadcrumbs() {
+  const bc = $('breadcrumbs');
+  if (state.tab === 'trash') { bc.innerHTML = '<span>Trash</span>'; return; }
+  if (state.tab === 'shares') { bc.innerHTML = '<span>Shared Links</span>'; return; }
+  let html = `<button data-path="">CloudDrive</button>`;
+  if (state.cwd) {
+    let acc = '';
+    for (const part of state.cwd.split('/')) {
+      acc = acc ? acc + '/' + part : part;
+      html += ` <span style="color:var(--muted)">/</span> <button data-path="${esc(acc)}">${esc(part)}</button>`;
+    }
+  }
+  bc.innerHTML = html;
+  bc.querySelectorAll('button').forEach(b => b.onclick = () => { state.cwd = b.dataset.path; render(); });
+}
+
+function render() {
+  renderBreadcrumbs();
+  const q = $('search').value.trim().toLowerCase();
+  const thead = $('thead');
+  const tbody = $('tbody');
+
+  if (state.tab === 'files') {
+    thead.innerHTML = '<tr><th>Nama</th><th class="hide-sm">Ukuran</th><th style="text-align:right">Aksi</th></tr>';
+    const prefix = state.cwd ? state.cwd + '/' : '';
+    const folders = new Set();
+    const filesHere = [];
+    for (const f of state.files) {
+      if (q) {
+        if (f.rel_path.toLowerCase().includes(q)) filesHere.push(f);
+        continue;
+      }
+      if (!f.rel_path.startsWith(prefix)) continue;
+      const rest = f.rel_path.slice(prefix.length);
+      const slash = rest.indexOf('/');
+      if (slash >= 0) folders.add(rest.slice(0, slash));
+      else filesHere.push(f);
+    }
+    const rows = [];
+    for (const name of [...folders].sort()) {
+      const next = prefix + name;
+      rows.push(`<tr><td><div class="name-cell"><span>📁</span><button class="folder-link" data-folder="${esc(next)}">${esc(name)}</button></div></td><td class="hide-sm">—</td><td></td></tr>`);
+    }
+    for (const f of filesHere) {
+      const display = q ? f.rel_path : f.rel_path.slice(prefix.length);
+      rows.push(`<tr>
+        <td><div class="name-cell"><span>📄</span><span>${esc(display)}</span></div></td>
+        <td class="hide-sm">${fmtBytes(f.size_bytes)}</td>
+        <td><div class="row-actions">
+          <button class="btn btn-sm" onclick="downloadFile('${esc(f.file_id)}','${esc(display)}')">Download</button>
+          <button class="btn btn-sm" onclick="renameFile('${esc(f.file_id)}','${esc(f.rel_path)}',${f.version})">Rename</button>
+          <button class="btn btn-sm btn-primary" onclick="openShare('${esc(f.file_id)}','${esc(f.rel_path)}')">Share</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteFile('${esc(f.file_id)}',${f.version})">Hapus</button>
+        </div></td>
+      </tr>`);
+    }
+    tbody.innerHTML = rows.length ? rows.join('') : '<tr><td colspan="3" class="empty">Folder kosong — klik Upload File atau drag &amp; drop file ke sini.</td></tr>';
+    tbody.querySelectorAll('.folder-link').forEach(b => b.onclick = () => { state.cwd = b.dataset.folder; render(); });
+  } else if (state.tab === 'trash') {
+    thead.innerHTML = '<tr><th>Nama</th><th class="hide-sm">Ukuran</th><th style="text-align:right">Aksi</th></tr>';
+    const items = state.trash.filter(f => !q || f.rel_path.toLowerCase().includes(q));
+    tbody.innerHTML = items.length ? items.map(f => `<tr>
+      <td><div class="name-cell"><span>🗑️</span><span>${esc(f.rel_path)}</span></div></td>
+      <td class="hide-sm">${fmtBytes(f.size_bytes)}</td>
+      <td><div class="row-actions">
+        <button class="btn btn-sm btn-primary" onclick="restoreFile('${esc(f.file_id)}')">Restore</button>
+        <button class="btn btn-sm btn-danger" onclick="purgeFile('${esc(f.file_id)}')">Hapus Permanen</button>
+      </div></td>
+    </tr>`).join('') : '<tr><td colspan="3" class="empty">Trash kosong.</td></tr>';
+  } else {
+    thead.innerHTML = '<tr><th>File</th><th class="hide-sm">Token</th><th class="hide-sm">Download</th><th style="text-align:right">Aksi</th></tr>';
+    const items = state.shares.filter(s => !q || s.rel_path.toLowerCase().includes(q));
+    tbody.innerHTML = items.length ? items.map(s => `<tr>
+      <td><div class="name-cell"><span>🔗</span><span>${esc(s.rel_path)}${s.has_password ? ' 🔒' : ''}</span></div></td>
+      <td class="hide-sm">${esc(s.token_prefix)}…</td>
+      <td class="hide-sm">${s.download_count}x</td>
+      <td><div class="row-actions">
+        <button class="btn btn-sm btn-danger" onclick="revokeShare('${esc(s.share_id)}')">Revoke</button>
+      </div></td>
+    </tr>`).join('') : '<tr><td colspan="4" class="empty">Belum ada link berbagi aktif.</td></tr>';
+  }
+}
+
+window.downloadFile = async (id, name) => {
+  const res = await apiFetch('/api/v1/files/download?file_id=' + encodeURIComponent(id));
+  if (!res.ok) return;
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name.split('/').pop();
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+window.renameFile = async (id, oldPath, ver) => {
+  const next = prompt('Nama/path baru:', oldPath);
+  if (!next || next === oldPath) return;
+  const res = await apiFetch('/api/v1/files/rename', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ file_id: id, new_rel_path: next.trim(), base_version: ver }),
+  });
+  if (res.ok) await refreshAll();
+  else alert('Gagal rename file.');
+};
+
+window.deleteFile = async (id, ver) => {
+  if (!confirm('Pindahkan file ke Trash (30 hari)?')) return;
+  const res = await apiFetch(`/api/v1/files/${encodeURIComponent(id)}?base_version=${ver}`, { method: 'DELETE' });
+  if (res.ok) await refreshAll();
+};
+
+window.restoreFile = async id => {
+  const res = await apiFetch(`/api/v1/files/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+  if (res.ok) await refreshAll();
+};
+
+window.purgeFile = async id => {
+  if (!confirm('Hapus permanen file ini? Tidak bisa dibatalkan.')) return;
+  const res = await apiFetch(`/api/v1/files/${encodeURIComponent(id)}/purge`, { method: 'DELETE' });
+  if (res.ok) await refreshAll();
+};
+
+window.openShare = (id, path) => {
+  state.shareTarget = id;
+  $('share-file-name').textContent = path;
+  $('share-pw').value = '';
+  $('share-out').classList.add('hidden');
+  $('share-modal').classList.remove('hidden');
+};
+$('share-close').onclick = () => $('share-modal').classList.add('hidden');
+$('share-create').onclick = async () => {
+  const res = await apiFetch('/api/v1/shares', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      file_id: state.shareTarget,
+      expires_in_hours: parseInt($('share-exp').value, 10),
+      password: $('share-pw').value,
+    }),
+  });
+  if (!res.ok) return alert('Gagal membuat share link.');
+  const data = await res.json();
+  const full = location.origin + data.share_path;
+  $('share-out').innerHTML = `Link siap dibagikan:<br><strong>${esc(full)}</strong><br><button class="btn btn-sm" style="margin-top:6px" onclick="navigator.clipboard.writeText('${esc(full)}')">Copy Link</button>`;
+  $('share-out').classList.remove('hidden');
+  await refreshAll();
+};
+
+window.revokeShare = async id => {
+  if (!confirm('Matikan link berbagi ini?')) return;
+  const res = await apiFetch(`/api/v1/shares/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (res.ok) await refreshAll();
+};
+
+if (state.token) {
+  showView(true);
+  refreshAll().catch(() => {});
+} else {
+  showView(false);
+}
+</script>
+</body>
+</html>

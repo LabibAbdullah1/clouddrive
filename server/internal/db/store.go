@@ -506,6 +506,219 @@ func (s *Store) RestoreFileTx(ctx context.Context, fileID, originClientID string
 	return UpsertResult{File: f, Seq: seq}, nil
 }
 
+type ShareLink struct {
+	ShareID       string     `json:"share_id"`
+	FileID        string     `json:"file_id"`
+	RelPath       string     `json:"rel_path"`
+	SizeBytes     int64      `json:"size_bytes"`
+	CreatedBy     string     `json:"created_by"`
+	TokenPrefix   string     `json:"token_prefix"`
+	TokenHash     string     `json:"-"`
+	PasswordHash  string     `json:"-"`
+	HasPassword   bool       `json:"has_password"`
+	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
+	DownloadCount int64      `json:"download_count"`
+	RevokedAt     *time.Time `json:"revoked_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+func (s *Store) ListActiveFiles(ctx context.Context) ([]FileRecord, error) {
+	rows, err := s.sql.QueryContext(ctx, `
+		SELECT file_id, rel_path, rel_path_lower, size_bytes, sha256_hash, version, is_deleted, deleted_at, purge_after, updated_at
+		FROM files
+		WHERE is_deleted = 0
+		ORDER BY rel_path ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanFileRows(rows)
+}
+
+func (s *Store) ListDeletedFiles(ctx context.Context) ([]FileRecord, error) {
+	rows, err := s.sql.QueryContext(ctx, `
+		SELECT file_id, rel_path, rel_path_lower, size_bytes, sha256_hash, version, is_deleted, deleted_at, purge_after, updated_at
+		FROM files
+		WHERE is_deleted = 1
+		ORDER BY deleted_at DESC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanFileRows(rows)
+}
+
+func (s *Store) PurgeFileTx(ctx context.Context, fileID string) (FileRecord, error) {
+	f, err := s.GetFileByID(ctx, fileID)
+	if err != nil {
+		return FileRecord{}, err
+	}
+	if !f.IsDeleted {
+		return FileRecord{}, fmt.Errorf("%w: file must be in trash before purging", ErrVersionConflict)
+	}
+	if _, err := s.sql.ExecContext(ctx, `DELETE FROM files WHERE file_id = ?`, fileID); err != nil {
+		return FileRecord{}, err
+	}
+	return f, nil
+}
+
+func (s *Store) CreateShareLink(ctx context.Context, sh ShareLink) (ShareLink, error) {
+	now := time.Now().UTC()
+	if sh.ShareID == "" {
+		sh.ShareID = newID("sh")
+	}
+	sh.CreatedAt = now
+	sh.HasPassword = sh.PasswordHash != ""
+
+	var pwHash, expires sql.NullString
+	if sh.PasswordHash != "" {
+		pwHash = sql.NullString{String: sh.PasswordHash, Valid: true}
+	}
+	if sh.ExpiresAt != nil {
+		expires = sql.NullString{String: sh.ExpiresAt.UTC().Format(time.RFC3339Nano), Valid: true}
+	}
+
+	_, err := s.sql.ExecContext(ctx, `
+		INSERT INTO share_links (
+			share_id, file_id, created_by, token_prefix, token_hash,
+			password_hash, expires_at, download_count, revoked_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?)
+	`, sh.ShareID, sh.FileID, sh.CreatedBy, sh.TokenPrefix, sh.TokenHash, pwHash, expires, now.Format(time.RFC3339Nano))
+	if err != nil {
+		return ShareLink{}, err
+	}
+	return sh, nil
+}
+
+func (s *Store) GetActiveShareByTokenHash(ctx context.Context, tokenHash string) (ShareLink, error) {
+	var sh ShareLink
+	var pwHash, expires, revoked sql.NullString
+	var created string
+	err := s.sql.QueryRowContext(ctx, `
+		SELECT sl.share_id, sl.file_id, f.rel_path, f.size_bytes, sl.created_by,
+			sl.token_prefix, sl.token_hash, sl.password_hash, sl.expires_at,
+			sl.download_count, sl.revoked_at, sl.created_at
+		FROM share_links sl
+		JOIN files f ON f.file_id = sl.file_id
+		WHERE sl.token_hash = ? AND sl.revoked_at IS NULL AND f.is_deleted = 0
+	`, tokenHash).Scan(
+		&sh.ShareID, &sh.FileID, &sh.RelPath, &sh.SizeBytes, &sh.CreatedBy,
+		&sh.TokenPrefix, &sh.TokenHash, &pwHash, &expires,
+		&sh.DownloadCount, &revoked, &created,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ShareLink{}, ErrNotFound
+	}
+	if err != nil {
+		return ShareLink{}, err
+	}
+	if pwHash.Valid && pwHash.String != "" {
+		sh.PasswordHash = pwHash.String
+		sh.HasPassword = true
+	}
+	if expires.Valid {
+		t, _ := time.Parse(time.RFC3339Nano, expires.String)
+		sh.ExpiresAt = &t
+		if time.Now().UTC().After(t) {
+			return ShareLink{}, ErrNotFound
+		}
+	}
+	sh.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	return sh, nil
+}
+
+func (s *Store) ListShareLinks(ctx context.Context, userID string) ([]ShareLink, error) {
+	rows, err := s.sql.QueryContext(ctx, `
+		SELECT sl.share_id, sl.file_id, f.rel_path, f.size_bytes, sl.created_by,
+			sl.token_prefix, sl.token_hash, sl.password_hash, sl.expires_at,
+			sl.download_count, sl.revoked_at, sl.created_at
+		FROM share_links sl
+		JOIN files f ON f.file_id = sl.file_id
+		WHERE sl.created_by = ? AND sl.revoked_at IS NULL AND f.is_deleted = 0
+		ORDER BY sl.created_at DESC
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]ShareLink, 0)
+	now := time.Now().UTC()
+	for rows.Next() {
+		var sh ShareLink
+		var pwHash, expires, revoked sql.NullString
+		var created string
+		if err := rows.Scan(
+			&sh.ShareID, &sh.FileID, &sh.RelPath, &sh.SizeBytes, &sh.CreatedBy,
+			&sh.TokenPrefix, &sh.TokenHash, &pwHash, &expires,
+			&sh.DownloadCount, &revoked, &created,
+		); err != nil {
+			return nil, err
+		}
+		if pwHash.Valid && pwHash.String != "" {
+			sh.HasPassword = true
+		}
+		if expires.Valid {
+			t, _ := time.Parse(time.RFC3339Nano, expires.String)
+			if now.After(t) {
+				continue
+			}
+			sh.ExpiresAt = &t
+		}
+		sh.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+		out = append(out, sh)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) RevokeShareLink(ctx context.Context, shareID, userID string) error {
+	res, err := s.sql.ExecContext(ctx,
+		`UPDATE share_links SET revoked_at = ? WHERE share_id = ? AND created_by = ? AND revoked_at IS NULL`,
+		nowRFC3339(), shareID, userID,
+	)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) IncrementShareDownload(ctx context.Context, shareID string) {
+	_, _ = s.sql.ExecContext(ctx,
+		`UPDATE share_links SET download_count = download_count + 1 WHERE share_id = ?`,
+		shareID,
+	)
+}
+
+func scanFileRows(rows *sql.Rows) ([]FileRecord, error) {
+	out := make([]FileRecord, 0)
+	for rows.Next() {
+		var f FileRecord
+		var isDel int
+		var deletedAt, purgeAfter sql.NullString
+		var updated string
+		if err := rows.Scan(&f.FileID, &f.RelPath, &f.RelPathLower, &f.SizeBytes, &f.SHA256Hash, &f.Version, &isDel, &deletedAt, &purgeAfter, &updated); err != nil {
+			return nil, err
+		}
+		f.IsDeleted = isDel == 1
+		if deletedAt.Valid {
+			t, _ := time.Parse(time.RFC3339Nano, deletedAt.String)
+			f.DeletedAt = &t
+		}
+		if purgeAfter.Valid {
+			t, _ := time.Parse(time.RFC3339Nano, purgeAfter.String)
+			f.PurgeAfter = &t
+		}
+		f.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListManifest(ctx context.Context, cursor int64, limit int) (contract.ManifestResponse, error) {
 	if limit <= 0 {
 		limit = 200
