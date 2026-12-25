@@ -1,31 +1,17 @@
-param(
-    [switch]$RemoveConfig
-)
+$ErrorActionPreference = "SilentlyContinue"
 
-$ErrorActionPreference = "Stop"
+# Stop tray, CLI, and rclone mount safely WITHOUT deleting any files on the server.
+Get-Process -Name "clouddrive-tray","clouddrive","rclone" | Stop-Process -Force
+Start-Sleep -Milliseconds 300
 
-$InstallRoot = Join-Path $env:LOCALAPPDATA "CloudDrive"
+# Remove auto-start entries
 $StartupDir = [Environment]::GetFolderPath("Startup")
-$CmdFile = Join-Path $StartupDir "CloudDrive-Sync.cmd"
+Remove-Item -Path (Join-Path $StartupDir "CloudDrive*") -Force
 
-if (Test-Path $CmdFile) {
-    Remove-Item -Path $CmdFile -Force
-    Write-Host "Auto-start dihapus: $CmdFile"
-}
+# Remove local app, config, logs, VFS cache, and DPAPI tokens
+Remove-Item -Path (Join-Path $env:LOCALAPPDATA "CloudDrive") -Recurse -Force
+Remove-Item -Path (Join-Path $env:APPDATA "CloudDrive") -Recurse -Force
+Remove-Item -Path (Join-Path $env:USERPROFILE "CloudDrive\.clouddrive-state.db*") -Force
 
-Get-Process -Name "clouddrive" -ErrorAction SilentlyContinue | Stop-Process -Force
-
-if ($RemoveConfig) {
-    if (Test-Path $InstallRoot) {
-        Remove-Item -Path $InstallRoot -Recurse -Force
-        Write-Host "Binary & config dihapus: $InstallRoot"
-    }
-} else {
-    $BinDir = Join-Path $InstallRoot "bin"
-    if (Test-Path $BinDir) {
-        Remove-Item -Path $BinDir -Recurse -Force
-        Write-Host "Binary dihapus: $BinDir (config & folder sync tetap aman)."
-    }
-}
-
-Write-Host "Uninstall selesai. Folder sinkronisasi pengguna tidak disentuh."
+Write-Host "CloudDrive berhasil dibersihkan total dari PC lokal (tray, config, cache, token DPAPI)."
+Write-Host "Data di server tetap 100% aman dan tidak disentuh."

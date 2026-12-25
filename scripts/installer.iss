@@ -47,9 +47,19 @@ Filename: "winget"; Parameters: "install --id Rclone.Rclone -e --accept-package-
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch CloudDrive Tray now"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-; Safely stop tray & unmount virtual drive WITHOUT deleting any files on the server.
-Filename: "taskkill.exe"; Parameters: "/F /IM clouddrive-tray.exe"; Flags: runhidden; RunOnceId: "KillTray"
-Filename: "taskkill.exe"; Parameters: "/F /IM rclone.exe"; Flags: runhidden; RunOnceId: "KillRclone"
+; Safely stop tray, CLI & rclone mount WITHOUT deleting any files on the server.
+Filename: "taskkill.exe"; Parameters: "/F /IM clouddrive-tray.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillTray"
+Filename: "taskkill.exe"; Parameters: "/F /IM clouddrive.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillCli"
+Filename: "taskkill.exe"; Parameters: "/F /IM rclone.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillRclone"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\CloudDrive"
+Type: filesandordirs; Name: "{userappdata}\CloudDrive"
+Type: files; Name: "{userstartup}\CloudDrive.lnk"
+Type: files; Name: "{userstartup}\CloudDrive-Sync.cmd"
+Type: files; Name: "{%USERPROFILE}\CloudDrive\.clouddrive-state.db"
+Type: files; Name: "{%USERPROFILE}\CloudDrive\.clouddrive-state.db-wal"
+Type: files; Name: "{%USERPROFILE}\CloudDrive\.clouddrive-state.db-shm"
 
 [Code]
 var
