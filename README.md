@@ -26,3 +26,12 @@ go test ./shared/... ./server/... ./client/...
 go build -o bin/clouddrive-server.exe ./server/cmd/server
 go build -o bin/clouddrive.exe ./client/cmd/client
 ```
+powershell -ExecutionPolicy Bypass -File .\scripts\install-client.ps1 -ServerUrl "https://clouddrive.subly.my.id" -EnableAutoStart
+
+& "$env:LOCALAPPDATA\CloudDrive\bin\clouddrive.exe" login `
+  -server "https://clouddrive.subly.my.id" `
+  -username admin `
+  -password "LabibCloudDrive01" `
+  -client-id $env:COMPUTERNAME.ToLower()
+
+& "$env:LOCALAPPDATA\CloudDrive\bin\clouddrive.exe" sync -once -config "$env:LOCALAPPDATA\CloudDrive\config.json"

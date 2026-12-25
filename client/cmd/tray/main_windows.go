@@ -1,0 +1,455 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"clouddrive/client/internal/api"
+	"clouddrive/client/internal/config"
+	"clouddrive/client/internal/credentials"
+	"clouddrive/client/internal/db"
+	"clouddrive/client/internal/syncer"
+	"clouddrive/client/internal/watcher"
+	"golang.org/x/sys/windows"
+)
+
+const (
+	appVersion = "1.0.0"
+
+	wmApp       = 0x8000
+	wmTray      = wmApp + 1
+	wmDestroy   = 0x0002
+	wmCommand   = 0x0111
+	wmRButtonUp = 0x0205
+	wmLBtnDbl   = 0x0203
+
+	nimAdd    = 0x00000000
+	nimModify = 0x00000001
+	nimDelete = 0x00000002
+
+	nifMessage = 0x00000001
+	nifIcon    = 0x00000002
+	nifTip     = 0x00000004
+
+	mfString     = 0x00000000
+	mfGrayed     = 0x00000001
+	mfSeparator  = 0x00000800
+	tpmRightBtn  = 0x0002
+	tpmReturnCmd = 0x0100
+
+	idiApplication = 32512
+
+	idOpenFolder = 1001
+	idSyncNow    = 1002
+	idPause      = 1003
+	idOpenConfig = 1004
+	idViewLog    = 1005
+	idQuit       = 1006
+)
+
+var (
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	shell32  = windows.NewLazySystemDLL("shell32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+
+	procRegisterClassExW   = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW    = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW     = user32.NewProc("DefWindowProcW")
+	procGetMessageW        = user32.NewProc("GetMessageW")
+	procTranslateMessage   = user32.NewProc("TranslateMessage")
+	procDispatchMessageW   = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage    = user32.NewProc("PostQuitMessage")
+	procDestroyWindow      = user32.NewProc("DestroyWindow")
+	procLoadIconW          = user32.NewProc("LoadIconW")
+	procCreatePopupMenu    = user32.NewProc("CreatePopupMenu")
+	procAppendMenuW        = user32.NewProc("AppendMenuW")
+	procDestroyMenu        = user32.NewProc("DestroyMenu")
+	procTrackPopupMenu     = user32.NewProc("TrackPopupMenu")
+	procGetCursorPos       = user32.NewProc("GetCursorPos")
+	procSetForegroundWin   = user32.NewProc("SetForegroundWindow")
+	procPostMessageW       = user32.NewProc("PostMessageW")
+	procShellNotifyIconW   = shell32.NewProc("Shell_NotifyIconW")
+	procGetModuleHandleW   = kernel32.NewProc("GetModuleHandleW")
+)
+
+type wndClassExW struct {
+	cbSize        uint32
+	style         uint32
+	lpfnWndProc   uintptr
+	cbClsExtra    int32
+	cbWndExtra    int32
+	hInstance     uintptr
+	hIcon         uintptr
+	hCursor       uintptr
+	hbrBackground uintptr
+	lpszMenuName  *uint16
+	lpszClassName *uint16
+	hIconSm       uintptr
+}
+
+type point struct {
+	x, y int32
+}
+
+type msg struct {
+	hwnd    uintptr
+	message uint32
+	wParam  uintptr
+	lParam  uintptr
+	time    uint32
+	pt      point
+}
+
+type notifyIconDataW struct {
+	cbSize           uint32
+	hWnd             uintptr
+	uID              uint32
+	uFlags           uint32
+	uCallbackMessage uint32
+	hIcon            uintptr
+	szTip            [128]uint16
+}
+
+type trayApp struct {
+	configPath string
+	logPath    string
+	cfg        config.Config
+	token      string
+
+	hwnd       uintptr
+	statusMu   sync.Mutex
+	statusText string
+	paused     bool
+
+	syncNowCh chan struct{}
+	cancel    context.CancelFunc
+}
+
+var globalTray *trayApp
+
+func main() {
+	runtime.LockOSThread()
+
+	defaultCfg := ""
+	if localApp := os.Getenv("LOCALAPPDATA"); localApp != "" {
+		defaultCfg = filepath.Join(localApp, "CloudDrive", "config.json")
+	}
+	cfgFlag := flag.String("config", defaultCfg, "path to config.json")
+	flag.Parse()
+
+	logDir := filepath.Dir(*cfgFlag)
+	if logDir == "" || logDir == "." {
+		logDir = "."
+	}
+	_ = os.MkdirAll(logDir, 0o755)
+	logPath := filepath.Join(logDir, "sync.log")
+
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err == nil {
+		defer logFile.Close()
+		slog.SetDefault(slog.New(slog.NewTextHandler(logFile, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	}
+
+	app := &trayApp{
+		configPath: *cfgFlag,
+		logPath:    logPath,
+		statusText: "Starting...",
+		syncNowCh:  make(chan struct{}, 1),
+	}
+
+	if cfg, err := config.Load(*cfgFlag); err != nil {
+		slog.Error("failed to load config", "path", *cfgFlag, "err", err)
+		app.statusText = "Config error — check config.json"
+	} else {
+		app.cfg = cfg
+		tokPath := credentials.DefaultPath(cfg.ClientID)
+		if tok, err := credentials.Load(tokPath); err != nil {
+			slog.Error("failed to load saved DPAPI token", "path", tokPath, "err", err)
+			app.statusText = "Not logged in — run clouddrive login"
+		} else {
+			app.token = tok
+		}
+	}
+
+	globalTray = app
+
+	ctx, cancel := context.WithCancel(context.Background())
+	app.cancel = cancel
+	go app.runSyncLoop(ctx)
+
+	if err := app.runWindow(); err != nil {
+		slog.Error("tray window failed", "err", err)
+		os.Exit(1)
+	}
+	cancel()
+}
+
+func (a *trayApp) setStatus(status string) {
+	a.statusMu.Lock()
+	a.statusText = status
+	hwnd := a.hwnd
+	a.statusMu.Unlock()
+
+	if hwnd != 0 {
+		nid := makeNotifyIcon(hwnd, "CloudDrive — "+status)
+		procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
+	}
+}
+
+func (a *trayApp) getStatus() (string, bool) {
+	a.statusMu.Lock()
+	defer a.statusMu.Unlock()
+	return a.statusText, a.paused
+}
+
+func (a *trayApp) togglePause() {
+	a.statusMu.Lock()
+	a.paused = !a.paused
+	paused := a.paused
+	a.statusMu.Unlock()
+
+	if paused {
+		a.setStatus("Paused")
+		slog.Info("sync paused by user")
+	} else {
+		a.setStatus("Idle")
+		slog.Info("sync resumed by user")
+		select {
+		case a.syncNowCh <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (a *trayApp) runSyncLoop(ctx context.Context) {
+	if a.token == "" || a.cfg.SyncDir == "" {
+		return
+	}
+
+	if err := os.MkdirAll(a.cfg.SyncDir, 0o755); err != nil {
+		slog.Error("create sync dir failed", "err", err)
+		a.setStatus("Error: sync dir")
+		return
+	}
+
+	dbPath := filepath.Join(a.cfg.SyncDir, ".clouddrive-state.db")
+	store, err := db.Open(dbPath)
+	if err != nil {
+		slog.Error("open client db failed", "err", err)
+		a.setStatus("Error: local db")
+		return
+	}
+	defer func() { _ = store.Close() }()
+
+	ignore := watcher.DefaultIgnoreMatcher()
+	if loaded, err := watcher.LoadIgnoreFile(filepath.Join(a.cfg.SyncDir, ".syncignore")); err == nil {
+		ignore = loaded
+	}
+
+	eng := syncer.NewEngine(syncer.Config{
+		ClientID:         a.cfg.ClientID,
+		SyncDir:          a.cfg.SyncDir,
+		ChunkSize:        a.cfg.ChunkSizeBytes,
+		MaxDeletePercent: a.cfg.SafetyGuard.MaxDeletePercent,
+		MaxDeleteCount:   a.cfg.SafetyGuard.MaxDeleteCount,
+	}, api.NewClient(a.cfg.ServerURL, a.token, a.cfg.ClientID), store, ignore)
+
+	w, err := watcher.New(a.cfg.SyncDir, time.Duration(a.cfg.DebounceMS)*time.Millisecond, ignore)
+	if err != nil {
+		slog.Error("watcher init failed", "err", err)
+		a.setStatus("Error: watcher")
+		return
+	}
+	defer func() { _ = w.Close() }()
+	go w.Run(ctx)
+
+	ticker := time.NewTicker(time.Duration(a.cfg.PollIntervalSeconds) * time.Second)
+	defer ticker.Stop()
+
+	slog.Info("clouddrive-tray started", "version", appVersion, "dir", a.cfg.SyncDir, "server", a.cfg.ServerURL)
+	a.setStatus("Idle")
+
+	for {
+		_, paused := a.getStatus()
+		if !paused {
+			a.setStatus("Syncing...")
+			rep, err := eng.SyncOnce(ctx)
+			if err != nil {
+				slog.Warn("sync cycle error", "err", err)
+				a.setStatus("Error (see log)")
+			} else {
+				if rep.Pulled+rep.Uploaded+rep.Renamed+rep.Deleted+rep.Conflicts > 0 {
+					slog.Info("sync cycle", "pulled", rep.Pulled, "uploaded", rep.Uploaded, "renamed", rep.Renamed, "deleted", rep.Deleted, "conflicts", rep.Conflicts)
+				}
+				a.setStatus("Idle")
+			}
+		}
+
+		select {
+		case <-ctx.Done():
+			slog.Info("clouddrive-tray stopped")
+			return
+		case <-a.syncNowCh:
+		case <-w.Events():
+		case <-ticker.C:
+		}
+	}
+}
+
+func (a *trayApp) runWindow() error {
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	className, _ := syscall.UTF16PtrFromString("CloudDriveTrayClass")
+
+	wc := wndClassExW{
+		cbSize:        uint32(unsafe.Sizeof(wndClassExW{})),
+		lpfnWndProc:   syscall.NewCallback(wndProc),
+		hInstance:     hInst,
+		lpszClassName: className,
+	}
+	if r, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+		return err
+	}
+
+	title, _ := syscall.UTF16PtrFromString("CloudDrive Tray")
+	hwnd, _, err := procCreateWindowExW.Call(
+		0,
+		uintptr(unsafe.Pointer(className)),
+		uintptr(unsafe.Pointer(title)),
+		0,
+		0, 0, 0, 0,
+		0, 0, hInst, 0,
+	)
+	if hwnd == 0 {
+		return err
+	}
+	a.hwnd = hwnd
+
+	nid := makeNotifyIcon(hwnd, "CloudDrive — "+a.statusText)
+	procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&nid)))
+	defer procShellNotifyIconW.Call(nimDelete, uintptr(unsafe.Pointer(&nid)))
+
+	var m msg
+	for {
+		ret, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(ret) <= 0 {
+			break
+		}
+		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+	}
+	return nil
+}
+
+func makeNotifyIcon(hwnd uintptr, tip string) notifyIconDataW {
+	icon, _, _ := procLoadIconW.Call(0, idiApplication)
+	var nid notifyIconDataW
+	nid.cbSize = uint32(unsafe.Sizeof(nid))
+	nid.hWnd = hwnd
+	nid.uID = 1
+	nid.uFlags = nifMessage | nifIcon | nifTip
+	nid.uCallbackMessage = wmTray
+	nid.hIcon = icon
+
+	utf16Tip, _ := syscall.UTF16FromString(tip)
+	copy(nid.szTip[:len(nid.szTip)-1], utf16Tip)
+	return nid
+}
+
+func (a *trayApp) showMenu() {
+	menu, _, _ := procCreatePopupMenu.Call()
+	if menu == 0 {
+		return
+	}
+	defer procDestroyMenu.Call(menu)
+
+	status, paused := a.getStatus()
+	appendMenu := func(flags uint32, id uintptr, text string) {
+		if flags&mfSeparator != 0 {
+			procAppendMenuW.Call(menu, uintptr(flags), 0, 0)
+			return
+		}
+		ptr, _ := syscall.UTF16PtrFromString(text)
+		procAppendMenuW.Call(menu, uintptr(flags), id, uintptr(unsafe.Pointer(ptr)))
+	}
+
+	appendMenu(mfString|mfGrayed, 0, "Status: "+status)
+	appendMenu(mfSeparator, 0, "")
+	appendMenu(mfString, idOpenFolder, "Open Sync Folder")
+	appendMenu(mfString, idSyncNow, "Sync Now")
+	if paused {
+		appendMenu(mfString, idPause, "Resume Sync")
+	} else {
+		appendMenu(mfString, idPause, "Pause Sync")
+	}
+	appendMenu(mfSeparator, 0, "")
+	appendMenu(mfString, idOpenConfig, "Open Config")
+	appendMenu(mfString, idViewLog, "View Log")
+	appendMenu(mfSeparator, 0, "")
+	appendMenu(mfString, idQuit, "Quit")
+
+	var pt point
+	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	procSetForegroundWin.Call(a.hwnd)
+	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmRightBtn|tpmReturnCmd, uintptr(pt.x), uintptr(pt.y), 0, a.hwnd, 0)
+	procPostMessageW.Call(a.hwnd, 0, 0, 0)
+
+	switch cmd {
+	case idOpenFolder:
+		if a.cfg.SyncDir != "" {
+			_ = exec.Command("explorer.exe", a.cfg.SyncDir).Start()
+		}
+	case idSyncNow:
+		select {
+		case a.syncNowCh <- struct{}{}:
+		default:
+		}
+	case idPause:
+		a.togglePause()
+	case idOpenConfig:
+		_ = exec.Command("notepad.exe", a.configPath).Start()
+	case idViewLog:
+		_ = exec.Command("notepad.exe", a.logPath).Start()
+	case idQuit:
+		procDestroyWindow.Call(a.hwnd)
+	}
+}
+
+func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
+	switch message {
+	case wmTray:
+		if globalTray != nil {
+			switch lParam {
+			case wmRButtonUp:
+				globalTray.showMenu()
+			case wmLBtnDbl:
+				if globalTray.cfg.SyncDir != "" {
+					_ = exec.Command("explorer.exe", globalTray.cfg.SyncDir).Start()
+				}
+			}
+		}
+		return 0
+	case wmCommand:
+		return 0
+	case wmDestroy:
+		procPostQuitMessage.Call(0)
+		return 0
+	}
+	ret, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+	return ret
+}
+
+func init() {
+	_ = fmt.Sprintf
+}

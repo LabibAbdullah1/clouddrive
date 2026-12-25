@@ -44,7 +44,8 @@ if (-not (Test-Path $ConfigPath)) {
             download_kbps = 0
         }
     }
-    $cfg | ConvertTo-Json -Depth 4 | Set-Content -Path $ConfigPath -Encoding UTF8
+    $json = $cfg | ConvertTo-Json -Depth 4
+    [System.IO.File]::WriteAllText($ConfigPath, $json, (New-Object System.Text.UTF8Encoding $false))
 }
 
 if ($EnableAutoStart) {
