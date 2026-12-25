@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 type Options struct {
@@ -145,8 +146,10 @@ func (m *Manager) Mount(ctx context.Context, opts Options) (string, error) {
 	m.cmd = cmd
 	m.activeDrive = drive
 
+	exited := make(chan error, 1)
 	go func(c *exec.Cmd) {
-		_ = c.Wait()
+		err := c.Wait()
+		exited <- err
 		m.mu.Lock()
 		if m.cmd == c {
 			m.cmd = nil
@@ -155,7 +158,20 @@ func (m *Manager) Mount(ctx context.Context, opts Options) (string, error) {
 		m.mu.Unlock()
 	}(cmd)
 
-	return drive, nil
+	// Wait up to 8 seconds to verify the virtual drive actually appears in Windows.
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case err := <-exited:
+			return "", fmt.Errorf("rclone mount exited early: %w", err)
+		default:
+		}
+		if IsDriveUsed(drive) {
+			return drive, nil
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return "", fmt.Errorf("drive %s tidak muncul setelah 8 detik — pastikan WinFsp terpasang dan kredensial WebDAV benar", drive)
 }
 
 func (m *Manager) Unmount() {
