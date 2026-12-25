@@ -1,0 +1,12 @@
+services:
+  clouddrive:
+    build: .
+    container_name: clouddrive-server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./clouddrive_data:/data
+    environment:
+      CLOUDDRIVE_ADDR: ":8080"
+      CLOUDDRIVE_DATA_DIR: "/data"
