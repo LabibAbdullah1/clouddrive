@@ -626,58 +626,34 @@ func _() {
 const sharePortalHTML = `<!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>%s — CloudDrive</title>
+<link rel="stylesheet" href="/static/styles.css">
 <style>
-  :root{--bg:#f4f5f7;--surface:#fff;--alt:#f8f9fb;--border:#dfe3e8;--text:#111827;--muted:#52606d;--accent:#0f52ba;--accent-h:#0a3d8f;--accent-s:#eef4fc;--r:6px}
-  *{box-sizing:border-box}html,body{margin:0;overflow-x:hidden}
-  body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--text);font-size:14px;line-height:1.45}
-  button,input,select,textarea{font:inherit;color:inherit}.hidden{display:none!important}
-  header{background:var(--surface);border-bottom:1px solid var(--border);padding:12px 18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
-  .brand{display:flex;align-items:center;gap:8px;font-weight:700}.mark{width:26px;height:26px;border-radius:6px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:13px}
-  .badge{font-size:12px;font-weight:600;padding:3px 8px;border-radius:4px;background:var(--accent-s);color:var(--accent)}
-  main{max-width:1040px;margin:0 auto;padding:18px 16px 48px}
-  .bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
-  .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:16px;font-weight:700}
-  .crumbs button{border:0;background:none;color:var(--accent);font-weight:600;cursor:pointer;padding:3px 6px;border-radius:4px}
-  .crumbs button:hover{background:var(--accent-s)}
-  .actions{display:flex;flex-wrap:wrap;gap:8px}
-  .btn{min-height:38px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);font-size:13px;font-weight:500;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
-  .btn:hover{background:var(--alt)}.btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}.btn-primary:hover{background:var(--accent-h)}
-  .btn-danger{color:#b91c1c;border-color:#f3c6c6}.btn-danger:hover{background:#fef2f2}
-  .panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden}
-  table{width:100%%;border-collapse:collapse}th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--border)}
-  th{font-size:12px;color:var(--muted);background:var(--alt)}tr:last-child td{border-bottom:0}
-  .name{display:flex;align-items:center;gap:8px;font-weight:500;overflow-wrap:anywhere}
-  .link-btn{border:0;background:none;padding:0;font-weight:600;color:var(--text);cursor:pointer;text-align:left}.link-btn:hover{color:var(--accent)}
-  .row-act{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-  .muted{color:var(--muted);font-size:13px}.empty{text-align:center;color:var(--muted);padding:36px 16px}
-  .editor{width:100%%;min-height:420px;padding:12px;border:1px solid var(--border);border-radius:var(--r);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--alt)}
-  .media{max-width:100%%;max-height:72dvh;display:block;margin:0 auto}.frame{width:100%%;height:72dvh;border:1px solid var(--border);border-radius:var(--r);background:#fff}
-  .docx{white-space:pre-wrap;padding:16px;background:var(--alt);border:1px solid var(--border);border-radius:var(--r);line-height:1.6;max-height:70dvh;overflow:auto}
-  .modal-bg{position:fixed;inset:0;background:rgba(17,24,39,.45);display:grid;place-items:center;padding:16px;z-index:50}
-  .modal{width:100%%;max-width:860px;background:#fff;border-radius:10px;padding:18px;border:1px solid var(--border)}
-  .modal-sm{max-width:420px}.modal-h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}.modal-h h2{margin:0;font-size:16px;overflow-wrap:anywhere}
-  input[type=text],select{width:100%%;min-height:40px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r);margin:6px 0 12px}
-  #toast{position:fixed;left:50%%;bottom:20px;transform:translateX(-50%%);background:#111827;color:#fff;padding:9px 14px;border-radius:6px;font-size:13px;z-index:80}
-  @media(max-width:640px){
-    .btn{min-height:44px}table,thead,tbody,tr,td{display:block;width:100%%}thead{display:none}
-    tr{padding:12px;border-bottom:1px solid var(--border)}td{border:0;padding:3px 0}.row-act{justify-content:flex-start;margin-top:8px}.row-act .btn{flex:1 1 auto}
-  }
+  .share-header{background:var(--surface);border-bottom:1px solid var(--border);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;z-index:30}
+  .share-brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+  .share-main{max-width:1040px;margin:0 auto;padding:18px 16px calc(32px + env(safe-area-inset-bottom))}
+  @media(max-width:640px){.share-main{padding:12px 12px calc(32px + env(safe-area-inset-bottom))}.share-main .btn{min-height:44px}.share-main .topbar .btn{flex:1 1 auto}}
 </style></head>
 <body>
-<header>
-  <div class="brand"><span class="mark">C</span><span>CloudDrive Share</span></div>
-  <span class="badge" id="perm-badge"></span>
+<header class="share-header">
+  <div class="share-brand">
+    <span class="mark" style="width:26px;height:26px" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A5.5 5.5 0 0 0 7.7 8.5 4 4 0 0 0 6.5 19Z"/></svg>
+    </span>
+    <span>CloudDrive Share</span>
+  </div>
+  <span class="badge-perm" id="perm-badge"></span>
 </header>
-<main>
-  <div class="bar">
-    <div class="crumbs" id="crumbs"></div>
-    <div class="actions" id="top-actions"></div>
+<main class="share-main">
+  <div class="topbar">
+    <nav class="breadcrumbs" id="crumbs" aria-label="Lokasi folder"></nav>
+    <div class="toolbar" id="top-actions"></div>
   </div>
   <div id="content"></div>
 </main>
-<div id="modal-bg" class="modal-bg hidden"><div class="modal" id="modal-box"><div class="modal-h"><h2 id="modal-title"></h2><div class="actions" id="modal-actions"></div></div><div id="modal-body"></div></div></div>
-<div id="toast" class="hidden"></div>
+<div id="modal-bg" class="modal-backdrop hidden" role="dialog" aria-modal="true"><div class="modal" id="modal-box"><div class="modal-head"><h2 id="modal-title"></h2><div class="row-actions" id="modal-actions"></div></div><div id="modal-body"></div></div></div>
+<div id="toast" class="hidden" role="status" aria-live="polite"></div>
 <input id="up-input" type="file" multiple class="hidden">
+<script src="/static/icons.js"></script>
 <script>
 const CFG={token:%q,qs:%q,isFolder:%t,perm:%q,name:%q,fileId:%q,relPath:%q,sizeBytes:%d};
 const base='/s/'+CFG.token;
@@ -685,14 +661,14 @@ const state={files:[],cwd:'',viewer:null};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtB=b=>{if(!b||b<1024)return (b||0)+' B';const u=['KB','MB','GB','TB'];let i=-1;do{b/=1024;i++}while(b>=1024&&i<3);return b.toFixed(1)+' '+u[i]};
-const iconF='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0f52ba" stroke-width="1.8"><path d="M3 7h6l2 2h10v10H3z"/></svg>';
-const iconD='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#52606d" stroke-width="1.8"><path d="M14 2H6v20h12V6z"/><path d="M14 2v4h4"/></svg>';
+function fileExt(p){const b=String(p||'').split('/').pop();if(b.startsWith('.')&&b.indexOf('.',1)===-1)return b.slice(1).toLowerCase();const d=b.lastIndexOf('.');return d>=0?b.slice(d+1).toLowerCase():''}
 const imgE=new Set(['png','jpg','jpeg','gif','webp','bmp','ico']),vidE=new Set(['mp4','webm','mov']),audE=new Set(['mp3','wav','ogg','m4a']);
 const txtE=new Set(['txt','md','json','yaml','yml','env','csv','html','htm','css','js','ts','go','py','php','sql','log','xml','ini','conf','sh','ps1','bat','gitignore','htaccess']);
-function extOf(p){const b=p.split('/').pop();if(b.startsWith('.')&&b.indexOf('.',1)===-1)return b.slice(1).toLowerCase();const d=b.lastIndexOf('.');return d>=0?b.slice(d+1).toLowerCase():''}
 let tt;function toast(m){$('toast').textContent=m;$('toast').classList.remove('hidden');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.add('hidden'),2600)}
 function qUrl(p,extra=''){return base+p+'?'+CFG.qs+(extra?'&'+extra:'')}
-$('perm-badge').textContent=CFG.perm==='editor'?'Editor':'Lihat saja';
+const isEd=CFG.perm==='editor';
+$('perm-badge').textContent=isEd?'Editor':'Lihat saja';
+if(isEd)$('perm-badge').classList.add('editor');
 
 function closeModal(){$('modal-bg').classList.add('hidden');$('modal-body').innerHTML='';$('modal-actions').innerHTML='';state.viewer=null}
 $('modal-bg').onclick=e=>{if(e.target===$('modal-bg'))closeModal()};
@@ -700,7 +676,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();if((e.c
 
 async function load(){
   const res=await fetch(qUrl('/data'));
-  if(!res.ok){$('content').innerHTML='<div class="panel empty">Gagal memuat data.</div>';return}
+  if(!res.ok){$('content').innerHTML='<div class="panel"><div class="state-box"><strong>Gagal memuat data</strong>Silakan periksa tautan atau muat ulang halaman.</div></div>';return}
   const d=await res.json();
   if(!d.is_folder){renderSingleFile(d.file);return}
   state.files=d.files||[];
@@ -709,17 +685,17 @@ async function load(){
 
 function renderSingleFile(f){
   $('crumbs').textContent=f.name;
-  $('top-actions').innerHTML='<a class="btn btn-primary" href="'+qUrl('/download')+'">Download ('+fmtB(f.size_bytes)+')</a>';
+  $('top-actions').innerHTML='<a class="btn btn-primary" href="'+qUrl('/download')+'">'+ICONS.download+'<span>Download ('+fmtB(f.size_bytes)+')</span></a>';
   renderPreviewInto($('content'),f,false);
 }
 
 function renderFolder(){
-  let bc='<button data-p="">'+esc(CFG.name)+'</button>';
-  if(state.cwd){let a='';for(const pt of state.cwd.split('/')){a=a?a+'/'+pt:pt;bc+=' <span class="muted">/</span> <button data-p="'+esc(a)+'">'+esc(pt)+'</button>'}}
+  let bc='<button class="crumb-btn" data-p="" type="button">'+esc(CFG.name)+'</button>';
+  if(state.cwd){let a='';for(const pt of state.cwd.split('/')){a=a?a+'/'+pt:pt;bc+='<span class="crumb-sep">/</span><button class="crumb-btn" data-p="'+esc(a)+'" type="button">'+esc(pt)+'</button>'}}
   $('crumbs').innerHTML=bc;
   $('crumbs').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.cwd=b.dataset.p;renderFolder()});
-  let act='<a class="btn" href="'+qUrl('/zip',state.cwd?'sub='+encodeURIComponent(state.cwd):'')+'">Download .zip</a>';
-  if(CFG.perm==='editor'){act='<button class="btn" id="new-btn">+ Baru</button><button class="btn btn-primary" id="up-btn">Upload</button>'+act}
+  let act='<a class="btn" href="'+qUrl('/zip',state.cwd?'sub='+encodeURIComponent(state.cwd):'')+'">'+ICONS.download+'<span>Unduh .zip</span></a>';
+  if(isEd){act='<button class="btn" id="new-btn" type="button">'+ICONS.plus+'<span>Baru</span></button><button class="btn btn-primary" id="up-btn" type="button">'+ICONS.upload+'<span>Upload</span></button>'+act}
   $('top-actions').innerHTML=act;
   if($('up-btn'))$('up-btn').onclick=()=>$('up-input').click();
   if($('new-btn'))$('new-btn').onclick=openNewModal;
@@ -733,48 +709,40 @@ function renderFolder(){
   const rows=[];
   for(const n of [...folders].sort()){
     const nx=prefix+n;
-    rows.push('<tr><td><div class="name">'+iconF+'<button class="link-btn" data-f="'+esc(nx)+'">'+esc(n)+'</button></div></td><td class="muted">Folder</td><td><div class="row-act"><button class="btn" data-f="'+esc(nx)+'">Buka</button></div></td></tr>');
+    rows.push('<tr><td><div class="name-cell">'+ICONS.folder+'<button class="item-link" data-f="'+esc(nx)+'" type="button">'+esc(n)+'</button></div></td><td class="size-cell">Folder</td><td class="actions-cell"><div class="row-actions"><button class="btn btn-sm" data-f="'+esc(nx)+'" type="button">'+ICONS.eye+'<span>Buka</span></button></div></td></tr>');
   }
   for(const f of here){
     const d=f.rel_path.slice(prefix.length);
-    const edBtns=CFG.perm==='editor'?'<button class="btn" data-r="'+esc(f.file_id)+'">Rename</button><button class="btn btn-danger" data-del="'+esc(f.file_id)+'">Hapus</button>':'';
-    rows.push('<tr><td><div class="name">'+iconD+'<button class="link-btn" data-o="'+esc(f.file_id)+'">'+esc(d)+'</button></div></td><td class="muted">'+fmtB(f.size_bytes)+'</td><td><div class="row-act"><button class="btn" data-o="'+esc(f.file_id)+'">Buka</button><a class="btn" href="'+qUrl('/download','file_id='+encodeURIComponent(f.file_id))+'">Download</a>'+edBtns+'</div></td></tr>');
+    const edBtns=isEd?'<button class="btn btn-sm" data-r="'+esc(f.file_id)+'" type="button">'+ICONS.edit+'<span>Rename</span></button><button class="btn btn-sm btn-danger" data-del="'+esc(f.file_id)+'" type="button">'+ICONS.trash+'<span>Hapus</span></button>':'';
+    rows.push('<tr><td><div class="name-cell">'+iconForFile(f.rel_path)+'<button class="item-link" data-o="'+esc(f.file_id)+'" type="button">'+esc(d)+'</button></div></td><td class="size-cell">'+fmtB(f.size_bytes)+'</td><td class="actions-cell"><div class="row-actions"><button class="btn btn-sm" data-o="'+esc(f.file_id)+'" type="button">'+ICONS.eye+'<span>Buka</span></button><a class="btn btn-sm" href="'+qUrl('/download','file_id='+encodeURIComponent(f.file_id))+'">'+ICONS.download+'<span>Unduh</span></a>'+edBtns+'</div></td></tr>');
   }
-  $('content').innerHTML='<div class="panel"><table><thead><tr><th>Nama</th><th>Ukuran</th><th style="text-align:right">Aksi</th></tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="3" class="empty">Folder ini kosong.</td></tr>')+'</tbody></table></div>';
+  $('content').innerHTML='<div class="panel"><table><thead><tr><th>Nama</th><th>Ukuran</th><th style="text-align:right">Aksi</th></tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="3"><div class="state-box"><strong>Folder ini kosong</strong>'+(isEd?'Tekan Upload atau Baru untuk menambahkan file.':'Belum ada file yang dibagikan di folder ini.')+'</div></td></tr>')+'</tbody></table></div>';
   $('content').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{state.cwd=b.dataset.f;renderFolder()});
   $('content').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{const f=state.files.find(x=>x.file_id===b.dataset.o);if(f)openPreviewModal(f)});
-  $('content').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{
-    const f=state.files.find(x=>x.file_id===b.dataset.r);if(!f)return;
-    openRenameModal(f);
-  });
-  $('content').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
-    const f=state.files.find(x=>x.file_id===b.dataset.del);if(!f)return;
-    openDeleteModal(f);
-  });
+  $('content').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{const f=state.files.find(x=>x.file_id===b.dataset.r);if(f)openRenameModal(f)});
+  $('content').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const f=state.files.find(x=>x.file_id===b.dataset.del);if(f)openDeleteModal(f)});
 }
 
 function openRenameModal(f){
   $('modal-box').className='modal modal-sm';
   $('modal-title').textContent='Ganti Nama File';
-  $('modal-actions').innerHTML='<button class="btn" id="m-close">Batal</button>';
-  $('modal-body').innerHTML='<label>Nama/path baru</label><input id="rn-in" type="text" value="'+esc(f.rel_path)+'"><div class="actions" style="justify-content:flex-end"><button class="btn btn-primary" id="rn-ok">Simpan</button></div>';
+  $('modal-actions').innerHTML='';
+  $('modal-body').innerHTML='<label for="rn-in">Nama atau path baru</label><input id="rn-in" type="text" value="'+esc(f.rel_path)+'"><div class="modal-foot"><button class="btn" id="m-close" type="button">Batal</button><button class="btn btn-primary" id="rn-ok" type="button">Simpan</button></div>';
   $('m-close').onclick=closeModal;
   const submit=async()=>{
     const nx=$('rn-in').value.trim();if(!nx||nx===f.rel_path){closeModal();return}
     const rs=await fetch(qUrl('/rename'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_id:f.file_id,new_rel_path:nx,base_version:f.version})});
     if(rs.ok){closeModal();toast('Nama diperbarui.');await load()}else toast('Gagal rename.');
   };
-  $('rn-ok').onclick=submit;
-  $('rn-in').onkeydown=e=>{if(e.key==='Enter')submit()};
-  $('modal-bg').classList.remove('hidden');
-  setTimeout(()=>{$('rn-in').focus();$('rn-in').select()},20);
+  $('rn-ok').onclick=submit;$('rn-in').onkeydown=e=>{if(e.key==='Enter')submit()};
+  $('modal-bg').classList.remove('hidden');setTimeout(()=>{$('rn-in').focus();$('rn-in').select()},20);
 }
 
 function openDeleteModal(f){
   $('modal-box').className='modal modal-sm';
   $('modal-title').textContent='Hapus File';
-  $('modal-actions').innerHTML='<button class="btn" id="m-close">Batal</button>';
-  $('modal-body').innerHTML='<p class="muted" style="margin:0 0 16px">Pindahkan <strong>'+esc(f.name)+'</strong> ke Trash? Admin tetap bisa memulihkannya selama 30 hari.</p><div class="actions" style="justify-content:flex-end"><button class="btn btn-danger" id="dl-ok">Hapus</button></div>';
+  $('modal-actions').innerHTML='';
+  $('modal-body').innerHTML='<p class="modal-desc">Pindahkan <strong>'+esc(f.name)+'</strong> ke Trash? Admin tetap bisa memulihkannya selama 30 hari.</p><div class="modal-foot"><button class="btn" id="m-close" type="button">Batal</button><button class="btn btn-danger" id="dl-ok" type="button">Hapus</button></div>';
   $('m-close').onclick=closeModal;
   $('dl-ok').onclick=async()=>{
     const rs=await fetch(qUrl('/delete','file_id='+encodeURIComponent(f.file_id)),{method:'DELETE'});
@@ -784,19 +752,20 @@ function openDeleteModal(f){
 }
 
 $('up-input').onchange=async e=>{
+  let ok=0;
   for(const f of e.target.files){
     const fd=new FormData();fd.append('file',f);fd.append('sub',state.cwd);
     const rs=await fetch(qUrl('/upload'),{method:'POST',body:fd});
-    if(!rs.ok)toast('Gagal upload '+f.name);
+    if(rs.ok)ok++;else toast('Gagal upload '+f.name);
   }
-  e.target.value='';toast('Upload selesai.');await load();
+  e.target.value='';if(ok>0)toast(ok+' file berhasil diunggah.');await load();
 };
 
 function openNewModal(){
   $('modal-box').className='modal modal-sm';
   $('modal-title').textContent='Buat Baru';
-  $('modal-actions').innerHTML='<button class="btn" id="m-close">Tutup</button>';
-  $('modal-body').innerHTML='<label>Jenis</label><select id="nt"><option value="file">File teks</option><option value="folder">Folder baru</option></select><label>Nama</label><input id="nn" type="text" placeholder="catatan.txt atau folder-baru"><button class="btn btn-primary" style="width:100%%" id="nc">Buat</button>';
+  $('modal-actions').innerHTML='';
+  $('modal-body').innerHTML='<label for="nt">Jenis</label><select id="nt"><option value="file">File teks / kode</option><option value="folder">Folder baru</option></select><label for="nn">Nama</label><input id="nn" type="text" placeholder="catatan.txt atau folder-baru"><div class="modal-foot"><button class="btn" id="m-close" type="button">Batal</button><button class="btn btn-primary" id="nc" type="button">Buat</button></div>';
   $('m-close').onclick=closeModal;
   $('nc').onclick=async()=>{
     const k=$('nt').value,n=$('nn').value.trim().replace(/^\/+|\/+$/g,'');if(!n)return;
@@ -804,39 +773,40 @@ function openNewModal(){
     const rs=await fetch(qUrl('/create'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rel_path:p,content:''})});
     if(rs.ok){closeModal();toast(k==='folder'?'Folder dibuat.':'File dibuat.');await load()}else toast('Gagal membuat.');
   };
-  $('modal-bg').classList.remove('hidden');
+  $('modal-bg').classList.remove('hidden');setTimeout(()=>$('nn').focus(),20);
 }
 
 function openPreviewModal(f){
-  $('modal-box').className='modal';
+  $('modal-box').className='modal modal-lg';
   $('modal-title').textContent=f.name;
-  $('modal-actions').innerHTML='<a class="btn" href="'+qUrl('/download','file_id='+encodeURIComponent(f.file_id))+'">Download</a><button class="btn" id="m-close">Tutup</button>';
+  $('modal-actions').innerHTML='<a class="btn btn-sm" href="'+qUrl('/download','file_id='+encodeURIComponent(f.file_id))+'">'+ICONS.download+'<span>Unduh</span></a><button class="btn btn-sm" id="m-close" type="button">Tutup</button>';
   $('m-close').onclick=closeModal;
   $('modal-bg').classList.remove('hidden');
   renderPreviewInto($('modal-body'),f,true);
 }
 
 async function renderPreviewInto(target,f,inModal){
-  const ext=extOf(f.rel_path||f.name),fid=encodeURIComponent(f.file_id||'');
+  const ext=fileExt(f.rel_path||f.name),fid=encodeURIComponent(f.file_id||'');
   const inlineUrl=qUrl('/download','inline=1'+(CFG.isFolder?'&file_id='+fid:''));
-  if(imgE.has(ext)){target.innerHTML='<img class="media" src="'+inlineUrl+'" alt="'+esc(f.name)+'">';return}
-  if(ext==='pdf'){target.innerHTML='<iframe class="frame" src="'+inlineUrl+'"></iframe>';return}
-  if(vidE.has(ext)){target.innerHTML='<video class="media" controls src="'+inlineUrl+'"></video>';return}
+  if(imgE.has(ext)){target.innerHTML='<img class="preview-media" src="'+inlineUrl+'" alt="'+esc(f.name)+'">';return}
+  if(ext==='pdf'){target.innerHTML='<iframe class="preview-frame" src="'+inlineUrl+'"></iframe>';return}
+  if(vidE.has(ext)){target.innerHTML='<video class="preview-media" controls src="'+inlineUrl+'"></video>';return}
   if(audE.has(ext)){target.innerHTML='<audio style="width:100%%" controls src="'+inlineUrl+'"></audio>';return}
   if(ext==='docx'){
     const rs=await fetch(qUrl('/preview-docx',CFG.isFolder?'file_id='+fid:''));
     const d=rs.ok?await rs.json():{text:'Gagal memuat preview .docx'};
-    target.innerHTML='<div class="muted" style="margin-bottom:8px">Mode baca saja. Download untuk edit penuh di Word.</div><div class="docx">'+esc(d.text||'(Kosong)')+'</div>';
+    target.innerHTML='<div class="modal-desc">Mode baca saja. Download untuk edit penuh di Word.</div><div class="docx-text">'+esc(d.text||'(Kosong)')+'</div>';
     return;
   }
   if(txtE.has(ext)||!ext){
     const rs=await fetch(inlineUrl);const text=rs.ok?await rs.text():'';
-    const ro=CFG.perm==='editor'?'':' readonly';
-    target.innerHTML='<textarea id="ed" class="editor"'+ro+'>'+esc(text)+'</textarea>';
-    if(CFG.perm==='editor'){
+    const ro=isEd?'':' readonly';
+    target.innerHTML='<textarea id="ed" class="editor-area" spellcheck="false"'+ro+'></textarea>';
+    $('ed').value=text;
+    if(isEd){
       state.viewer=f;
       const bar=inModal?$('modal-actions'):$('top-actions');
-      const sb=document.createElement('button');sb.id='save-btn';sb.className='btn btn-primary';sb.textContent='Simpan';
+      const sb=document.createElement('button');sb.id='save-btn';sb.className='btn btn-sm btn-primary';sb.textContent='Simpan';
       sb.onclick=async()=>{
         const sv=await fetch(qUrl('/content'),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_id:f.file_id,content:$('ed').value,base_version:f.version})});
         if(sv.ok){const d=await sv.json();f.version=d.version;toast('Perubahan disimpan.')}else toast('Gagal menyimpan.');
@@ -845,7 +815,7 @@ async function renderPreviewInto(target,f,inModal){
     }
     return;
   }
-  target.innerHTML='<div class="panel empty">Format ini tidak mendukung preview. Gunakan tombol Download.</div>';
+  target.innerHTML='<div class="panel"><div class="state-box"><strong>Format tidak didukung untuk preview</strong>Gunakan tombol Download di atas untuk membuka file.</div></div>';
 }
 load();
 </script></body></html>`

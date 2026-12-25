@@ -1,9 +1,34 @@
 // Main application wiring & view rendering.
+function closeDrawer() {
+  const dr = $('sidebar-drawer');
+  const bd = $('drawer-backdrop');
+  const tg = $('menu-toggle');
+  if (dr) dr.classList.remove('open');
+  if (bd) bd.classList.remove('open');
+  if (tg) tg.setAttribute('aria-expanded', 'false');
+}
+
+function toggleDrawer() {
+  const dr = $('sidebar-drawer');
+  const bd = $('drawer-backdrop');
+  const tg = $('menu-toggle');
+  if (!dr || !bd) return;
+  const open = !dr.classList.contains('open');
+  dr.classList.toggle('open', open);
+  bd.classList.toggle('open', open);
+  if (tg) tg.setAttribute('aria-expanded', String(open));
+}
+
+if ($('menu-toggle')) $('menu-toggle').onclick = toggleDrawer;
+if ($('drawer-backdrop')) $('drawer-backdrop').onclick = closeDrawer;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+
 function setTab(tab) {
   state.tab = tab;
   document.querySelectorAll('[data-tab]').forEach(b => {
     b.classList.toggle('active', b.dataset.tab === tab);
   });
+  closeDrawer();
   render();
 }
 
@@ -41,11 +66,11 @@ $('login-form').onsubmit = async e => {
 };
 
 const handleLogout = async () => {
+  closeDrawer();
   try { await apiFetch('/api/v1/auth/logout', { method: 'POST' }); } catch {}
   logout();
 };
 $('logout-btn').onclick = handleLogout;
-$('mobile-logout-btn').onclick = handleLogout;
 $('refresh-btn').onclick = () => refreshAll();
 $('search').oninput = () => render();
 $('new-btn').onclick = openNewModal;

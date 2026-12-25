@@ -34,11 +34,10 @@
   <section id="app-view" class="hidden">
     <header class="mobile-header">
       <div class="mobile-brand">
-        <span class="mark" style="width:26px;height:26px" aria-hidden="true">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A5.5 5.5 0 0 0 7.7 8.5 4 4 0 0 0 6.5 19Z"/>
-          </svg>
-        </span>
+        <button class="hamburger-btn" id="menu-toggle" type="button" aria-label="Buka menu" aria-expanded="false" aria-controls="sidebar-drawer">
+          <svg class="ico ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          <span>Menu</span>
+        </button>
         <span>CloudDrive</span>
       </div>
       <div class="mobile-header-actions">
@@ -53,7 +52,8 @@
       </div>
     </header>
 
-    <aside class="sidebar" aria-label="Navigasi utama">
+    <div class="drawer-backdrop" id="drawer-backdrop"></div>
+    <aside class="sidebar" id="sidebar-drawer" aria-label="Navigasi utama">
       <div class="sidebar-brand">
         <span class="mark" style="width:26px;height:26px" aria-hidden="true">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -124,25 +124,6 @@
         </table>
       </div>
     </main>
-
-    <nav class="bottom-nav" aria-label="Navigasi bawah">
-      <button class="bnav-btn active" data-tab="files" type="button">
-        <svg class="ico ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h6l2 2h10v10H3z"/></svg>
-        <span>Files</span>
-      </button>
-      <button class="bnav-btn" data-tab="shares" type="button">
-        <svg class="ico ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg>
-        <span>Links</span>
-      </button>
-      <button class="bnav-btn" data-tab="trash" type="button">
-        <svg class="ico ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
-        <span>Trash</span>
-      </button>
-      <button class="bnav-btn danger" id="mobile-logout-btn" type="button">
-        <svg class="ico ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 3h4v18h-4M10 17l5-5-5-5M15 12H3"/></svg>
-        <span>Keluar</span>
-      </button>
-    </nav>
   </section>
 
   <!-- Modals -->
