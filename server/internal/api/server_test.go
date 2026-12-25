@@ -1,6 +1,7 @@
 package api
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -524,28 +525,119 @@ func TestRealClientIPAndShareBruteForceLockout(t *testing.T) {
 		t.Fatal("expected reset to clear lockout")
 	}
 
-	// System & secret files are always hidden/blocked
+	// Only CloudDrive internal system files are hidden; user files (.env, config.json, keys) stay visible.
 	secrets := []string{
 		".share_secret",
 		"clouddrive.db",
 		"sub/clouddrive.db-wal",
-		".env",
-		".env.production",
-		"certs/server.key",
-		"certs/ca.pem",
-		"pc/token.dpapi",
 		".clouddrive-state.db",
 		"server.log",
 	}
 	for _, p := range secrets {
 		if !isSystemSecretPath(p) {
-			t.Errorf("expected %q to be blocked as system/secret file", p)
+			t.Errorf("expected %q to be blocked as CloudDrive system file", p)
 		}
 	}
-	allowed := []string{"docs/report.pdf", "photos/env.jpg", "notes/todo.txt", "data/keynote.pptx"}
+	allowed := []string{
+		"docs/report.pdf",
+		".env",
+		".env.production",
+		"config.json",
+		"certs/server.key",
+		"certs/ca.pem",
+	}
 	for _, p := range allowed {
 		if isSystemSecretPath(p) {
-			t.Errorf("expected %q to be allowed", p)
+			t.Errorf("expected user file %q to be visible/allowed", p)
 		}
+	}
+}
+
+func TestWebCreateEditAndDocxPreview(t *testing.T) {
+	ts, _ := setupTestAPI(t, 20)
+	client := ts.Client()
+
+	loginBody := []byte(`{"username":"admin","password":"secret123","client_id":"web-ed","device_name":"Browser"}`)
+	resp, err := client.Post(ts.URL+"/api/v1/auth/login", "application/json", bytes.NewReader(loginBody))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("login failed: resp=%v err=%v", resp, err)
+	}
+	var loginRes struct {
+		AccessToken string `json:"access_token"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&loginRes)
+	_ = resp.Body.Close()
+
+	doAuth := func(method, path string, body io.Reader, ctype string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest(method, ts.URL+path, body)
+		req.Header.Set("Authorization", "Bearer "+loginRes.AccessToken)
+		req.Header.Set("X-Client-ID", "web-ed")
+		if ctype != "" {
+			req.Header.Set("Content-Type", ctype)
+		}
+		r, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		return r
+	}
+
+	// 1. User can create & edit .env directly from web
+	cr := doAuth(http.MethodPost, "/api/v1/files/create", bytes.NewReader([]byte(`{"rel_path":".env","content":"APP_ENV=local"}`)), "application/json")
+	if cr.StatusCode != http.StatusCreated {
+		t.Fatalf("create .env status=%d", cr.StatusCode)
+	}
+	var created struct {
+		FileID  string `json:"file_id"`
+		Version int64  `json:"version"`
+	}
+	_ = json.NewDecoder(cr.Body).Decode(&created)
+	_ = cr.Body.Close()
+
+	sv := doAuth(http.MethodPut, "/api/v1/files/"+created.FileID+"/content", bytes.NewReader([]byte(`{"content":"APP_ENV=prod","base_version":1}`)), "application/json")
+	if sv.StatusCode != http.StatusOK {
+		t.Fatalf("save content status=%d", sv.StatusCode)
+	}
+	_ = sv.Body.Close()
+
+	dl := doAuth(http.MethodGet, "/api/v1/files/download?file_id="+created.FileID+"&inline=1", nil, "")
+	got, _ := io.ReadAll(dl.Body)
+	_ = dl.Body.Close()
+	if string(got) != "APP_ENV=prod" {
+		t.Fatalf("unexpected edited content: %q", got)
+	}
+
+	// 2. Upload minimal .docx and verify read-only text preview
+	var docxBuf bytes.Buffer
+	zw := zip.NewWriter(&docxBuf)
+	wf, _ := zw.Create("word/document.xml")
+	_, _ = wf.Write([]byte(`<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Halo CloudDrive Word</w:t></w:r></w:p></w:body></w:document>`))
+	_ = zw.Close()
+
+	var mp bytes.Buffer
+	mw := multipart.NewWriter(&mp)
+	fw, _ := mw.CreateFormFile("file", "sample.docx")
+	_, _ = fw.Write(docxBuf.Bytes())
+	_ = mw.Close()
+
+	ur := doAuth(http.MethodPost, "/api/v1/files/upload", &mp, mw.FormDataContentType())
+	var up struct {
+		FileID string `json:"file_id"`
+	}
+	_ = json.NewDecoder(ur.Body).Decode(&up)
+	_ = ur.Body.Close()
+
+	pr := doAuth(http.MethodGet, "/api/v1/files/"+up.FileID+"/preview-docx", nil, "")
+	if pr.StatusCode != http.StatusOK {
+		t.Fatalf("preview-docx status=%d", pr.StatusCode)
+	}
+	var pv struct {
+		Text string `json:"text"`
+	}
+	_ = json.NewDecoder(pr.Body).Decode(&pv)
+	_ = pr.Body.Close()
+	if pv.Text != "Halo CloudDrive Word" {
+		t.Fatalf("unexpected docx preview text: %q", pv.Text)
 	}
 }

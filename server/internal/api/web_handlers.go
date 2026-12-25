@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"html"
@@ -38,28 +39,196 @@ func (s *Server) handleStorageQuota(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-// isSystemSecretPath blocks internal CloudDrive metadata, logs, and common
-// secret/credential files from ever being listed, shared, or downloaded via web.
+// isSystemSecretPath hides ONLY CloudDrive internal system files (database,
+// signing secret, logs, temp/chunk/trash dirs). User files such as .env,
+// config.json, or .key remain visible and editable by the user.
 func isSystemSecretPath(relPath string) bool {
 	norm := strings.ToLower(strings.ReplaceAll(relPath, `\`, `/`))
 	for _, seg := range strings.Split(norm, "/") {
 		switch seg {
 		case ".share_secret", ".chunks", ".trash", ".tmp",
 			"clouddrive.db", "clouddrive.db-wal", "clouddrive.db-shm",
-			"server.log", "config.yaml", "config.json",
-			".env", ".git", "id_rsa", "id_ed25519":
+			"server.log":
 			return true
 		}
-		if strings.HasPrefix(seg, ".clouddrive-state.db") ||
-			strings.HasPrefix(seg, ".env.") ||
-			strings.HasPrefix(seg, "id_rsa.") ||
-			strings.HasSuffix(seg, ".dpapi") ||
-			strings.HasSuffix(seg, ".pem") ||
-			strings.HasSuffix(seg, ".key") {
+		if strings.HasPrefix(seg, ".clouddrive-state.db") {
 			return true
 		}
 	}
 	return false
+}
+
+type createFileRequest struct {
+	RelPath string `json:"rel_path"`
+	Content string `json:"content"`
+}
+
+func (s *Server) handleCreateFile(w http.ResponseWriter, r *http.Request) {
+	dev, _ := deviceFromContext(r.Context())
+	var req createFileRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 5<<20)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", false)
+		return
+	}
+	cleanPath, err := pathsanitize.Sanitize(req.RelPath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_PATH", err.Error(), false)
+		return
+	}
+	if isSystemSecretPath(cleanPath) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "nama file sistem CloudDrive tidak diizinkan", false)
+		return
+	}
+	if _, err := s.db.GetActiveFileByPath(r.Context(), cleanPath); err == nil {
+		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "file sudah ada", false)
+		return
+	}
+
+	size, hashHex, err := s.store.WriteBlobStream(cleanPath, strings.NewReader(req.Content))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to write file", true)
+		return
+	}
+	res, err := s.db.UpsertFileTx(r.Context(), cleanPath, size, hashHex, 0, dev.ClientID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to index file", true)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"file_id":    res.File.FileID,
+		"rel_path":   res.File.RelPath,
+		"size_bytes": res.File.SizeBytes,
+		"version":    res.File.Version,
+	})
+}
+
+type saveContentRequest struct {
+	Content     string `json:"content"`
+	BaseVersion int64  `json:"base_version"`
+}
+
+func (s *Server) handleSaveFileContent(w http.ResponseWriter, r *http.Request) {
+	dev, _ := deviceFromContext(r.Context())
+	fileID := r.PathValue("file_id")
+	meta, err := s.db.GetFileByID(r.Context(), fileID)
+	if err != nil || meta.IsDeleted {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
+		return
+	}
+	if isSystemSecretPath(meta.RelPath) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "file sistem CloudDrive tidak dapat diedit", false)
+		return
+	}
+
+	var req saveContentRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 5<<20)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", false)
+		return
+	}
+	if req.BaseVersion > 0 && meta.Version != req.BaseVersion {
+		writeError(w, http.StatusConflict, "VERSION_CONFLICT", fmt.Sprintf("server version is %d, client base_version is %d", meta.Version, req.BaseVersion), false)
+		return
+	}
+
+	size, hashHex, err := s.store.WriteBlobStream(meta.RelPath, strings.NewReader(req.Content))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to save file", true)
+		return
+	}
+	res, err := s.db.UpsertFileTx(r.Context(), meta.RelPath, size, hashHex, meta.Version, dev.ClientID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to update metadata", true)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"file_id":    res.File.FileID,
+		"rel_path":   res.File.RelPath,
+		"size_bytes": res.File.SizeBytes,
+		"version":    res.File.Version,
+	})
+}
+
+// handlePreviewDocx extracts readable paragraphs from word/document.xml inside
+// a .docx archive using only the Go stdlib (read-only preview for shared hosting).
+func (s *Server) handlePreviewDocx(w http.ResponseWriter, r *http.Request) {
+	fileID := r.PathValue("file_id")
+	meta, err := s.db.GetFileByID(r.Context(), fileID)
+	if err != nil || meta.IsDeleted {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
+		return
+	}
+	f, info, err := s.store.OpenBlob(meta.RelPath)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "blob missing", false)
+		return
+	}
+	defer f.Close()
+
+	zr, err := zip.NewReader(f, info.Size())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_DOCX", "file bukan arsip .docx yang valid", false)
+		return
+	}
+	var docFile *zip.File
+	for _, zf := range zr.File {
+		if zf.Name == "word/document.xml" {
+			docFile = zf
+			break
+		}
+	}
+	if docFile == nil {
+		writeError(w, http.StatusBadRequest, "INVALID_DOCX", "word/document.xml tidak ditemukan", false)
+		return
+	}
+
+	rc, err := docFile.Open()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to open document.xml", true)
+		return
+	}
+	defer rc.Close()
+
+	dec := xml.NewDecoder(io.LimitReader(rc, 5<<20))
+	var paragraphs []string
+	var cur strings.Builder
+	inText := false
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if t.Name.Local == "t" {
+				inText = true
+			} else if t.Name.Local == "tab" {
+				cur.WriteByte('\t')
+			} else if t.Name.Local == "br" {
+				cur.WriteByte('\n')
+			}
+		case xml.EndElement:
+			if t.Name.Local == "t" {
+				inText = false
+			} else if t.Name.Local == "p" {
+				if line := cur.String(); line != "" {
+					paragraphs = append(paragraphs, line)
+				}
+				cur.Reset()
+			}
+		case xml.CharData:
+			if inText {
+				cur.Write(t)
+			}
+		}
+	}
+	if cur.Len() > 0 {
+		paragraphs = append(paragraphs, cur.String())
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"rel_path": meta.RelPath,
+		"text":     strings.Join(paragraphs, "\n\n"),
+	})
 }
 
 func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {

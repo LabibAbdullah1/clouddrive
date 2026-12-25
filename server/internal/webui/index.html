@@ -332,6 +332,29 @@
     .modal h2 { margin: 0 0 6px; font-size: 16px; font-weight: 700; }
     .modal-desc { margin: 0 0 12px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
     .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+    .modal-lg { max-width: 860px; }
+    .editor-area {
+      width: 100%;
+      min-height: 360px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      background: var(--surface-alt);
+      color: var(--text);
+      resize: vertical;
+    }
+    .preview-media { max-width: 100%; max-height: 70dvh; display: block; margin: 0 auto; border-radius: var(--r-sm); }
+    .preview-frame { width: 100%; height: 68dvh; border: 1px solid var(--border); border-radius: var(--r-sm); background: #fff; }
+    .docx-text {
+      white-space: pre-wrap; max-height: 62dvh; overflow: auto;
+      padding: 14px; border: 1px solid var(--border); border-radius: var(--r-sm);
+      background: var(--surface-alt); font-size: 14px; line-height: 1.6;
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .modal-head h2 { margin: 0; overflow-wrap: anywhere; }
     .share-out {
       margin-top: 14px;
       padding: 12px;
@@ -555,6 +578,7 @@
             <label for="search" class="sr-only">Cari file</label>
             <input id="search" type="search" placeholder="Cari file...">
           </div>
+          <button class="btn" id="new-btn" type="button">+ Baru</button>
           <button class="btn" id="refresh-btn" type="button">Muat Ulang</button>
           <button class="btn btn-primary" id="upload-btn" type="button">Upload File</button>
           <input id="file-input" type="file" multiple class="hidden">
@@ -611,6 +635,37 @@
         <button class="btn" id="share-close" type="button">Tutup</button>
         <button class="btn btn-primary" id="share-create" type="button">Buat Link</button>
       </div>
+    </div>
+  </div>
+
+  <div id="new-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="new-modal-title">
+    <div class="modal">
+      <h2 id="new-modal-title">Buat Baru</h2>
+      <label for="new-type">Jenis</label>
+      <select id="new-type">
+        <option value="file">File teks / kode (.txt, .md, .env, .json, dll.)</option>
+        <option value="folder">Folder baru</option>
+      </select>
+      <label for="new-name">Nama</label>
+      <input id="new-name" type="text" placeholder="contoh: catatan.txt atau proyek-baru">
+      <div class="modal-foot">
+        <button class="btn" id="new-close" type="button">Batal</button>
+        <button class="btn btn-primary" id="new-create" type="button">Buat</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="viewer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="viewer-title">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h2 id="viewer-title">Preview</h2>
+        <div class="row-actions">
+          <button class="btn btn-sm" id="viewer-dl" type="button">Download</button>
+          <button class="btn btn-sm btn-primary hidden" id="viewer-save" type="button">Simpan (Ctrl+S)</button>
+          <button class="btn btn-sm" id="viewer-close" type="button">Tutup</button>
+        </div>
+      </div>
+      <div id="viewer-body"></div>
     </div>
   </div>
 
@@ -851,9 +906,10 @@ function render() {
     for (const f of filesHere) {
       const display = q ? f.rel_path : f.rel_path.slice(prefix.length);
       rows.push(`<tr>
-        <td><div class="name-cell">${iconFile}<span>${esc(display)}</span></div></td>
+        <td><div class="name-cell">${iconFile}<button class="folder-link" onclick="openViewer('${esc(f.file_id)}','${esc(f.rel_path)}',${f.version})" type="button">${esc(display)}</button></div></td>
         <td class="size-cell">${fmtBytes(f.size_bytes)}</td>
         <td class="actions-cell"><div class="row-actions">
+          <button class="btn btn-sm" onclick="openViewer('${esc(f.file_id)}','${esc(f.rel_path)}',${f.version})" type="button">Buka</button>
           <button class="btn btn-sm" onclick="downloadFile('${esc(f.file_id)}','${esc(display)}')" type="button">Download</button>
           <button class="btn btn-sm" onclick="renameFile('${esc(f.file_id)}','${esc(f.rel_path)}',${f.version})" type="button">Rename</button>
           <button class="btn btn-sm btn-primary" onclick="openShare('${esc(f.file_id)}','${esc(f.rel_path)}')" type="button">Share</button>
@@ -964,7 +1020,140 @@ window.openShareFolder = path => {
 const closeShare = () => $('share-modal').classList.add('hidden');
 $('share-close').onclick = closeShare;
 $('share-modal').onclick = e => { if (e.target === $('share-modal')) closeShare(); };
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeShare(); });
+
+// New file / folder modal
+const closeNew = () => $('new-modal').classList.add('hidden');
+$('new-btn').onclick = () => {
+  $('new-name').value = '';
+  $('new-modal').classList.remove('hidden');
+  setTimeout(() => $('new-name').focus(), 20);
+};
+$('new-close').onclick = closeNew;
+$('new-modal').onclick = e => { if (e.target === $('new-modal')) closeNew(); };
+$('new-create').onclick = async () => {
+  const kind = $('new-type').value;
+  const name = $('new-name').value.trim().replace(/^\/+|\/+$/g, '');
+  if (!name) return toast('Masukkan nama terlebih dahulu.');
+  const base = state.cwd ? state.cwd + '/' : '';
+  const relPath = kind === 'folder' ? base + name + '/.keep' : base + name;
+  const res = await apiFetch('/api/v1/files/create', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rel_path: relPath, content: '' }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    return toast(err?.error?.message || 'Gagal membuat item baru.');
+  }
+  const data = await res.json();
+  closeNew();
+  await refreshAll();
+  if (kind === 'file') openViewer(data.file_id, data.rel_path, data.version);
+  else toast('Folder berhasil dibuat.');
+};
+
+// Multi-format viewer & text editor modal
+let viewerState = { id: '', path: '', version: 0, blobUrl: '' };
+const imgExts = new Set(['png','jpg','jpeg','gif','webp','bmp','ico']);
+const vidExts = new Set(['mp4','webm','mov']);
+const audExts = new Set(['mp3','wav','ogg','m4a']);
+const textExts = new Set(['txt','md','json','yaml','yml','env','csv','html','htm','css','js','ts','go','py','php','sql','log','xml','ini','conf','sh','ps1','bat','gitignore','htaccess']);
+
+function fileExt(path) {
+  const base = path.split('/').pop();
+  if (base.startsWith('.') && base.indexOf('.', 1) === -1) return base.slice(1).toLowerCase();
+  const dot = base.lastIndexOf('.');
+  return dot >= 0 ? base.slice(dot + 1).toLowerCase() : '';
+}
+
+function closeViewer() {
+  if (viewerState.blobUrl) { URL.revokeObjectURL(viewerState.blobUrl); viewerState.blobUrl = ''; }
+  $('viewer-body').innerHTML = '';
+  $('viewer-save').classList.add('hidden');
+  $('viewer-modal').classList.add('hidden');
+}
+$('viewer-close').onclick = closeViewer;
+$('viewer-modal').onclick = e => { if (e.target === $('viewer-modal')) closeViewer(); };
+$('viewer-dl').onclick = () => downloadFile(viewerState.id, viewerState.path);
+
+async function saveViewerContent() {
+  const ta = $('viewer-editor');
+  if (!ta) return;
+  const res = await apiFetch(`/api/v1/files/${encodeURIComponent(viewerState.id)}/content`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content: ta.value, base_version: viewerState.version }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    return toast(err?.error?.message || 'Gagal menyimpan file.');
+  }
+  const data = await res.json();
+  viewerState.version = data.version;
+  toast('Perubahan disimpan.');
+  await refreshAll();
+}
+$('viewer-save').onclick = saveViewerContent;
+
+window.openViewer = async (id, path, ver) => {
+  closeViewer();
+  viewerState = { id, path, version: ver, blobUrl: '' };
+  $('viewer-title').textContent = path.split('/').pop();
+  $('viewer-body').innerHTML = '<div class="state-box">Memuat preview...</div>';
+  $('viewer-modal').classList.remove('hidden');
+
+  const ext = fileExt(path);
+  try {
+    if (ext === 'docx') {
+      const res = await apiFetch(`/api/v1/files/${encodeURIComponent(id)}/preview-docx`);
+      if (!res.ok) throw new Error('Gagal membaca preview .docx');
+      const data = await res.json();
+      $('viewer-body').innerHTML = `<div class="modal-desc">Mode baca saja (hosting). Tekan Download untuk mengedit penuh di Word.</div><div class="docx-text">${esc(data.text || '(Dokumen kosong)')}</div>`;
+      return;
+    }
+
+    if (imgExts.has(ext) || ext === 'pdf' || vidExts.has(ext) || audExts.has(ext)) {
+      const res = await apiFetch(`/api/v1/files/download?file_id=${encodeURIComponent(id)}&inline=1`);
+      if (!res.ok) throw new Error('Gagal memuat file');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      viewerState.blobUrl = url;
+      if (imgExts.has(ext)) {
+        $('viewer-body').innerHTML = `<img class="preview-media" src="${url}" alt="${esc(path)}">`;
+      } else if (ext === 'pdf') {
+        $('viewer-body').innerHTML = `<iframe class="preview-frame" src="${url}" title="${esc(path)}"></iframe>`;
+      } else if (vidExts.has(ext)) {
+        $('viewer-body').innerHTML = `<video class="preview-media" controls src="${url}"></video>`;
+      } else {
+        $('viewer-body').innerHTML = `<audio style="width:100%" controls src="${url}"></audio>`;
+      }
+      return;
+    }
+
+    if (textExts.has(ext) || !ext) {
+      const res = await apiFetch(`/api/v1/files/download?file_id=${encodeURIComponent(id)}`);
+      if (!res.ok) throw new Error('Gagal membuka file teks');
+      const text = await res.text();
+      $('viewer-body').innerHTML = `<textarea id="viewer-editor" class="editor-area" spellcheck="false"></textarea>`;
+      $('viewer-editor').value = text;
+      $('viewer-save').classList.remove('hidden');
+      $('viewer-editor').focus();
+      return;
+    }
+
+    $('viewer-body').innerHTML = '<div class="state-box"><strong>Format tidak didukung untuk preview</strong>Tekan tombol Download di atas untuk membuka file di perangkat Anda.</div>';
+  } catch (err) {
+    $('viewer-body').innerHTML = `<div class="state-box"><strong>Tidak dapat memuat preview</strong>${esc(err.message)}</div>`;
+  }
+};
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeShare(); closeNew(); closeViewer(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !$('viewer-modal').classList.contains('hidden') && !$('viewer-save').classList.contains('hidden')) {
+    e.preventDefault();
+    saveViewerContent();
+  }
+});
 
 $('share-create').onclick = async () => {
   const payload = Object.assign({}, state.shareTarget, {

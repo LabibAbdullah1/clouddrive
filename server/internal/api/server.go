@@ -110,8 +110,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/storage/quota", s.requireAuth(s.handleStorageQuota))
 	s.mux.HandleFunc("GET /api/v1/files", s.requireAuth(s.handleListFiles))
 	s.mux.HandleFunc("GET /api/v1/files/trash", s.requireAuth(s.handleListTrash))
+	s.mux.HandleFunc("POST /api/v1/files/create", s.requireAuth(s.handleCreateFile))
 	s.mux.HandleFunc("POST /api/v1/files/upload", s.requireAuth(s.handleWebUpload))
 	s.mux.HandleFunc("GET /api/v1/files/download", s.requireAuth(s.handleDownload))
+	s.mux.HandleFunc("PUT /api/v1/files/{file_id}/content", s.requireAuth(s.handleSaveFileContent))
+	s.mux.HandleFunc("GET /api/v1/files/{file_id}/preview-docx", s.requireAuth(s.handlePreviewDocx))
 	s.mux.HandleFunc("POST /api/v1/files/rename", s.requireAuth(s.handleRename))
 	s.mux.HandleFunc("DELETE /api/v1/files/{file_id}", s.requireAuth(s.handleDelete))
 	s.mux.HandleFunc("DELETE /api/v1/files/{file_id}/purge", s.requireAuth(s.handlePurge))
@@ -515,6 +518,10 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 
 	w.Header().Set("ETag", `"`+meta.SHA256Hash+`"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.URL.Query().Get("inline") == "1" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, strings.ReplaceAll(filepath.Base(meta.RelPath), `"`, "")))
+	}
 	http.ServeContent(w, r, meta.RelPath, info.ModTime(), f)
 }
 
