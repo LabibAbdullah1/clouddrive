@@ -33,7 +33,23 @@ func TestLoadDefaultsAndValidation(t *testing.T) {
 	if err := os.WriteFile(bomPath, bomData, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(bomPath); err != nil {
+	loaded, err := Load(bomPath)
+	if err != nil {
 		t.Fatalf("expected UTF-8 BOM config to load cleanly, got %v", err)
+	}
+	if loaded.Mount.DriveLetter != "E:" || loaded.Mount.CacheMaxSize != "1G" || loaded.Mount.CacheMaxAge != "10m" {
+		t.Fatalf("unexpected mount defaults: %+v", loaded.Mount)
+	}
+
+	// Round-trip Save -> Load
+	savePath := filepath.Join(tmp, "saved.json")
+	loaded.Mount.Enabled = true
+	loaded.Mount.DriveLetter = "F:"
+	if err := Save(savePath, loaded); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	reloaded, err := Load(savePath)
+	if err != nil || !reloaded.Mount.Enabled || reloaded.Mount.DriveLetter != "F:" {
+		t.Fatalf("reload mismatch: %+v err=%v", reloaded.Mount, err)
 	}
 }

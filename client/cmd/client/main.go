@@ -26,7 +26,7 @@ func main() {
 	slog.SetDefault(logger)
 
 	if len(os.Args) < 2 {
-		fmt.Println("usage: clouddrive <login|sync|version>")
+		fmt.Println("usage: clouddrive <login|mount-login|sync|version>")
 		os.Exit(2)
 	}
 
@@ -35,12 +35,36 @@ func main() {
 		fmt.Println(version)
 	case "login":
 		runLogin(os.Args[2:])
+	case "mount-login":
+		runMountLogin(os.Args[2:])
 	case "sync":
 		runSync(os.Args[2:])
 	default:
 		slog.Error("unknown command", "command", os.Args[1])
 		os.Exit(2)
 	}
+}
+
+func runMountLogin(args []string) {
+	fs := flag.NewFlagSet("mount-login", flag.ExitOnError)
+	clientID := fs.String("client-id", os.Getenv("CLOUDDRIVE_CLIENT_ID"), "client device ID")
+	password := fs.String("password", "", "WebDAV password to encrypt via DPAPI")
+	outPath := fs.String("out", "", "override DPAPI output path")
+	_ = fs.Parse(args)
+
+	if *password == "" {
+		slog.Error("-password is required")
+		os.Exit(2)
+	}
+	dst := *outPath
+	if dst == "" {
+		dst = credentials.WebDAVPasswordPath(*clientID)
+	}
+	if err := credentials.Save(dst, *password); err != nil {
+		slog.Error("failed to save encrypted WebDAV password", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("WebDAV password saved securely (DPAPI)", "path", dst)
 }
 
 func runLogin(args []string) {

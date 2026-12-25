@@ -20,6 +20,7 @@ import (
 	"clouddrive/client/internal/config"
 	"clouddrive/client/internal/credentials"
 	"clouddrive/client/internal/db"
+	"clouddrive/client/internal/mount"
 	"clouddrive/client/internal/syncer"
 	"clouddrive/client/internal/watcher"
 	"golang.org/x/sys/windows"
@@ -57,6 +58,8 @@ const (
 	idOpenConfig = 1004
 	idViewLog    = 1005
 	idQuit       = 1006
+	idOpenDrive  = 1007
+	idToggleMnt  = 1008
 )
 
 var (
@@ -134,6 +137,8 @@ type trayApp struct {
 	paused     bool
 
 	syncNowCh chan struct{}
+	mounter   *mount.Manager
+	ctx       context.Context
 	cancel    context.CancelFunc
 }
 
@@ -167,6 +172,7 @@ func main() {
 		logPath:    logPath,
 		statusText: "Starting...",
 		syncNowCh:  make(chan struct{}, 1),
+		mounter:    mount.NewManager(),
 	}
 
 	if cfg, err := config.Load(*cfgFlag); err != nil {
@@ -186,14 +192,56 @@ func main() {
 	globalTray = app
 
 	ctx, cancel := context.WithCancel(context.Background())
+	app.ctx = ctx
 	app.cancel = cancel
-	go app.runSyncLoop(ctx)
+
+	if app.cfg.Mount.Enabled && app.cfg.Mount.AutoMount {
+		go app.mountVirtualDrive()
+	}
+	if app.cfg.Mount.SyncFolderEnabled {
+		go app.runSyncLoop(ctx)
+	} else {
+		app.statusText = "Stream mode"
+	}
 
 	if err := app.runWindow(); err != nil {
 		slog.Error("tray window failed", "err", err)
 		os.Exit(1)
 	}
+	app.mounter.Unmount()
 	cancel()
+}
+
+func (a *trayApp) mountVirtualDrive() {
+	passPath := credentials.WebDAVPasswordPath(a.cfg.ClientID)
+	pass, err := credentials.Load(passPath)
+	if err != nil {
+		slog.Warn("WebDAV password not found", "path", passPath, "err", err)
+		a.setStatus("Mount failed: run setup-virtual-drive")
+		return
+	}
+	cacheDir := filepath.Join(filepath.Dir(a.configPath), "vfs-cache")
+	drive, err := a.mounter.Mount(a.ctx, mount.Options{
+		ServerURL:    a.cfg.ServerURL,
+		Username:     a.cfg.Mount.Username,
+		Password:     pass,
+		Preferred:    a.cfg.Mount.DriveLetter,
+		CacheDir:     cacheDir,
+		CacheMaxSize: a.cfg.Mount.CacheMaxSize,
+		CacheMaxAge:  a.cfg.Mount.CacheMaxAge,
+		VolName:      "CloudDrive",
+	})
+	if err != nil {
+		slog.Error("virtual drive mount failed", "err", err)
+		a.setStatus("Mount error (see log)")
+		return
+	}
+	slog.Info("virtual drive mounted", "drive", drive, "cache_max_size", a.cfg.Mount.CacheMaxSize, "cache_max_age", a.cfg.Mount.CacheMaxAge)
+	if drive != a.cfg.Mount.DriveLetter {
+		a.cfg.Mount.DriveLetter = drive
+		_ = config.Save(a.configPath, a.cfg)
+	}
+	a.setStatus("Mounted " + drive)
 }
 
 func (a *trayApp) setStatus(status string) {
@@ -384,7 +432,19 @@ func (a *trayApp) showMenu() {
 		procAppendMenuW.Call(menu, uintptr(flags), id, uintptr(unsafe.Pointer(ptr)))
 	}
 
+	activeDrive := a.mounter.ActiveDrive()
 	appendMenu(mfString|mfGrayed, 0, "Status: "+status)
+	appendMenu(mfSeparator, 0, "")
+	if activeDrive != "" {
+		appendMenu(mfString, idOpenDrive, "Open Virtual Drive ("+activeDrive+`\)`)
+		appendMenu(mfString, idToggleMnt, "Unmount Drive ("+activeDrive+")")
+	} else {
+		pref := a.cfg.Mount.DriveLetter
+		if pref == "" {
+			pref = "E:"
+		}
+		appendMenu(mfString, idToggleMnt, "Mount Virtual Drive ("+pref+")")
+	}
 	appendMenu(mfSeparator, 0, "")
 	appendMenu(mfString, idOpenFolder, "Open Sync Folder")
 	appendMenu(mfString, idSyncNow, "Sync Now")
@@ -406,6 +466,17 @@ func (a *trayApp) showMenu() {
 	procPostMessageW.Call(a.hwnd, 0, 0, 0)
 
 	switch cmd {
+	case idOpenDrive:
+		if d := a.mounter.ActiveDrive(); d != "" {
+			_ = exec.Command("explorer.exe", d+`\`).Start()
+		}
+	case idToggleMnt:
+		if a.mounter.ActiveDrive() != "" {
+			a.mounter.Unmount()
+			a.setStatus("Unmounted")
+		} else {
+			go a.mountVirtualDrive()
+		}
 	case idOpenFolder:
 		if a.cfg.SyncDir != "" {
 			_ = exec.Command("explorer.exe", a.cfg.SyncDir).Start()

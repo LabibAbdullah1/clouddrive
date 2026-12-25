@@ -21,6 +21,19 @@ func DefaultPath(clientID string) string {
 	return filepath.Join(base, "CloudDrive", name)
 }
 
+// WebDAVPasswordPath returns the per-user DPAPI file path for the WebDAV password.
+func WebDAVPasswordPath(clientID string) string {
+	base, err := os.UserConfigDir()
+	if err != nil || base == "" {
+		base = "."
+	}
+	name := "webdav.dpapi"
+	if clientID != "" {
+		name = "webdav-" + clientID + ".dpapi"
+	}
+	return filepath.Join(base, "CloudDrive", name)
+}
+
 func Delete(path string) error {
 	err := os.Remove(path)
 	if os.IsNotExist(err) {
