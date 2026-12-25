@@ -1,12 +1,15 @@
 package webdav
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +17,7 @@ import (
 	"time"
 
 	"clouddrive/server/internal/db"
+	"clouddrive/server/internal/storage"
 	"clouddrive/shared/pathsanitize"
 	"golang.org/x/crypto/bcrypt"
 	xwebdav "golang.org/x/net/webdav"
@@ -88,7 +92,49 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Intercept PROPFIND requests asking for RFC 4331 quota bytes so Windows
+	// Explorer / rclone display real server disk capacity instead of 1 PB.
+	if r.Method == "PROPFIND" {
+		reqBody, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 64*1024))
+		r.Body = io.NopCloser(bytes.NewReader(reqBody))
+		wantsQuota := bytes.Contains(reqBody, []byte("quota-available-bytes")) || bytes.Contains(reqBody, []byte("quota-used-bytes"))
+		if wantsQuota {
+			rec := httptest.NewRecorder()
+			h.wd.ServeHTTP(rec, r)
+			body := rec.Body.Bytes()
+			if rec.Code == http.StatusMultiStatus {
+				if _, used, free, err := storage.DiskUsage(h.blobs); err == nil {
+					body = injectQuotaXML(body, free, used)
+				}
+			}
+			for k, vals := range rec.Header() {
+				if strings.EqualFold(k, "Content-Length") {
+					continue
+				}
+				for _, v := range vals {
+					w.Header().Add(k, v)
+				}
+			}
+			w.WriteHeader(rec.Code)
+			_, _ = w.Write(body)
+			return
+		}
+	}
+
 	h.wd.ServeHTTP(w, r)
+}
+
+func injectQuotaXML(body []byte, freeBytes, usedBytes uint64) []byte {
+	quotaSnippet := fmt.Sprintf(`<D:quota-available-bytes>%d</D:quota-available-bytes><D:quota-used-bytes>%d</D:quota-used-bytes>`, freeBytes, usedBytes)
+	// Replace empty/404 quota prop block or append to the first <D:prop> block.
+	if idx := bytes.Index(body, []byte("</D:prop>")); idx >= 0 {
+		out := make([]byte, 0, len(body)+len(quotaSnippet))
+		out = append(out, body[:idx]...)
+		out = append(out, quotaSnippet...)
+		out = append(out, body[idx:]...)
+		return out
+	}
+	return body
 }
 
 func (h *Handler) allowAttempt(ip string) bool {

@@ -106,4 +106,16 @@ func TestWebDAVSyncedMetadataLifecycle(t *testing.T) {
 			t.Fatalf("event %d mismatch: got %+v want type=%s origin=%s", i, man.Events[i], wt, OriginWebDAV)
 		}
 	}
+
+	// 7. PROPFIND quota returns real server disk bytes (RFC 4331)
+	propBody := []byte(`<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:quota-available-bytes/><D:quota-used-bytes/></D:prop></D:propfind>`)
+	pf := doDAV("PROPFIND", "/webdav/", propBody, map[string]string{"Depth": "0", "Content-Type": "application/xml"})
+	pfData, _ := io.ReadAll(pf.Body)
+	_ = pf.Body.Close()
+	if pf.StatusCode != http.StatusMultiStatus {
+		t.Fatalf("PROPFIND status=%d body=%s", pf.StatusCode, pfData)
+	}
+	if !bytes.Contains(pfData, []byte("<D:quota-available-bytes>")) || !bytes.Contains(pfData, []byte("<D:quota-used-bytes>")) {
+		t.Fatalf("expected RFC 4331 quota tags in PROPFIND response: %s", pfData)
+	}
 }

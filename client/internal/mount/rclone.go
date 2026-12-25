@@ -49,9 +49,20 @@ func FindRclone() (string, error) {
 		return p, nil
 	}
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		cand := filepath.Join(local, "CloudDrive", "bin", "rclone.exe")
-		if _, err := os.Stat(cand); err == nil {
-			return cand, nil
+		candidates := []string{
+			filepath.Join(local, "CloudDrive", "bin", "rclone.exe"),
+			filepath.Join(local, "Microsoft", "WinGet", "Links", "rclone.exe"),
+		}
+		for _, cand := range candidates {
+			if _, err := os.Stat(cand); err == nil {
+				return cand, nil
+			}
+		}
+		// winget installs rclone inside a versioned package folder and the new PATH
+		// entry is not visible to processes spawned by the installer itself.
+		pkgPattern := filepath.Join(local, "Microsoft", "WinGet", "Packages", "Rclone.Rclone_*", "*", "rclone.exe")
+		if matches, err := filepath.Glob(pkgPattern); err == nil && len(matches) > 0 {
+			return matches[0], nil
 		}
 	}
 	return "", errors.New("rclone.exe not found — jalankan scripts/setup-virtual-drive.ps1")
