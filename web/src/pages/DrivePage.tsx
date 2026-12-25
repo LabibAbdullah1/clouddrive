@@ -150,7 +150,7 @@ export function DrivePage({
   };
 
   const handleDownload = async (file: FileItem) => {
-    const url = await fetchAuthenticatedBlobUrl(adminDownloadUrl(file.rel_path, false));
+    const url = await fetchAuthenticatedBlobUrl(adminDownloadUrl(file.file_id, false));
     const a = document.createElement('a');
     a.href = url;
     a.download = baseName(file.rel_path);
@@ -402,8 +402,8 @@ export function DrivePage({
         <ViewerModal
           file={viewing}
           canEdit
-          loadBlobUrl={(f) => fetchAuthenticatedBlobUrl(adminDownloadUrl(f.rel_path, true))}
-          loadText={(f) => fetchAuthenticatedText(adminDownloadUrl(f.rel_path, true))}
+          loadBlobUrl={(f) => fetchAuthenticatedBlobUrl(adminDownloadUrl(f.file_id, true))}
+          loadText={(f) => fetchAuthenticatedText(adminDownloadUrl(f.file_id, true))}
           loadDocxText={(f) => fetchDocxPreview(f.file_id)}
           onSaveText={async (f, content) => {
             const res = await saveFileContent(f.file_id, content, f.version);

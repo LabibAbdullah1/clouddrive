@@ -204,8 +204,8 @@ export async function fetchDocxPreview(fileId: string): Promise<string> {
   return data.text || '';
 }
 
-export function adminDownloadUrl(relPath: string, inline = false): string {
-  const q = new URLSearchParams({ path: relPath });
+export function adminDownloadUrl(fileId: string, inline = false): string {
+  const q = new URLSearchParams({ file_id: fileId });
   if (inline) q.set('inline', '1');
   return `/api/v1/files/download?${q.toString()}`;
 }
