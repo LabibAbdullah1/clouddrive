@@ -552,7 +552,7 @@ func (s *Server) filesInFolder(r *http.Request, folderPath string) ([]db.FileRec
 	prefix := strings.TrimSuffix(folderPath, "/") + "/"
 	var out []db.FileRecord
 	for _, f := range all {
-		if strings.HasPrefix(f.RelPath, prefix) && !isSystemSecretPath(f.RelPath) {
+		if strings.HasPrefix(f.RelPath, prefix) && !isSystemSecretPath(f.RelPath) && filepath.Base(f.RelPath) != ".keep" {
 			out = append(out, f)
 		}
 	}

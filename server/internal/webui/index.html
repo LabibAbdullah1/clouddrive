@@ -882,14 +882,14 @@ function render() {
     const filesHere = [];
     for (const f of state.files) {
       if (q) {
-        if (f.rel_path.toLowerCase().includes(q)) filesHere.push(f);
+        if (!f.rel_path.endsWith('/.keep') && f.rel_path !== '.keep' && f.rel_path.toLowerCase().includes(q)) filesHere.push(f);
         continue;
       }
       if (!f.rel_path.startsWith(prefix)) continue;
       const rest = f.rel_path.slice(prefix.length);
       const slash = rest.indexOf('/');
       if (slash >= 0) folders.add(rest.slice(0, slash));
-      else filesHere.push(f);
+      else if (rest !== '.keep') filesHere.push(f);
     }
     const rows = [];
     for (const name of [...folders].sort()) {
