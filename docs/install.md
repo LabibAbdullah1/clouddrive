@@ -24,6 +24,43 @@
 ### Opsi B — Docker Compose
 Lihat [deploy.md](deploy.md) (`docker compose up -d --build`).
 
+### Opsi C — Shared Hosting / cPanel Tanpa `sudo` (Paling Simpel via GitHub)
+
+Sudah disediakan script otomatis **`scripts/install-shared.sh`** yang berjalan 100% **tanpa `sudo`** dan otomatis memasang binary ke `~/clouddrive/`:
+
+1. **Di laptop (sekali saat rilis ke GitHub):**
+   ```bash
+   git tag v1.0.0
+   git push origin main --tags
+   ```
+   GitHub Actions ([ci.yml](../.github/workflows/ci.yml)) otomatis menjalankan test, build static binary Linux/Windows, lalu menerbitkan **GitHub Release** (`clouddrive-server-linux-amd64`, `clouddrive.exe`, `SHA256SUMS.txt`).
+
+2. **Di terminal shared hosting (1 perintah, tanpa `sudo`):**
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/USERNAME/NAMA_REPO/main/scripts/install-shared.sh \
+     | GITHUB_REPO="USERNAME/NAMA_REPO" CLOUDDRIVE_ADMIN_USER="admin" CLOUDDRIVE_ADMIN_PASS="GANTI_PASSWORD_KUAT" bash
+   ```
+   *(Untuk **update versi**, cukup jalankan ulang perintah yang sama tanpa `CLOUDDRIVE_ADMIN_PASS` — script otomatis menghentikan server lama, mengganti binary, dan menyalakannya kembali.)*
+
+   Atau jika binary sudah diunggah manual ke hosting:
+   ```bash
+   chmod +x scripts/install-shared.sh
+   ./scripts/install-shared.sh ./bin/clouddrive-server-linux-amd64
+   ```
+
+3. **Salin 2 output yang dicetak script:**
+   - **Cron Job cPanel (`*/5 * * * *`)** sebagai auto-restart/watchdog.
+   - **`.htaccess`** di document root subdomain HTTPS Anda (butuh `mod_proxy` aktif).
+
+4. **Perintah cepat operasional:**
+   ```bash
+   tail -n 50 ~/clouddrive/server.log        # cek log
+   curl -s http://127.0.0.1:8080/readyz      # cek sehat
+   pkill -f "$HOME/clouddrive/bin/clouddrive-server serve"  # stop
+   ```
+
+> **Catatan Hosting:** Pastikan folder `~/clouddrive` berada **di luar `public_html`**. Jika `.htaccess` flag `[P,L]` memicu error `500`, artinya `mod_proxy` dimatikan oleh penyedia hosting. Perhatikan juga **ToS/AUP** paket *"unlimited disk"*.
+
 ### Mengakses WebDAV (Opsional)
 Endpoint tersedia di `https://drive.example.com/webdav/` menggunakan HTTP Basic Auth (`username` & `password` dari `init-user`). Setiap perubahan file lewat WebDAV otomatis tercatat ke `files` & `change_log` sehingga tersinkronisasi ke client Windows.
 
