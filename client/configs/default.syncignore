@@ -16,3 +16,4 @@ build/
 Thumbs.db
 desktop.ini
 .DS_Store
+.clouddrive-state.db*
