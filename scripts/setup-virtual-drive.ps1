@@ -1,5 +1,5 @@
 param(
-    [string]$ServerUrl = "https://clouddrive.subly.my.id",
+    [string]$ServerUrl = "https://drive.example.com",
     [string]$Username = "admin",
     [string]$DriveLetter = "E:",
     [string]$CacheMaxSize = "1G",

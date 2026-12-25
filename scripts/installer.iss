@@ -76,7 +76,7 @@ begin
   ServerPage.Add('Password:', True);
   ServerPage.Add('Preferred Drive Letter (e.g. E:):', False);
 
-  ServerPage.Values[0] := 'https://clouddrive.subly.my.id';
+  ServerPage.Values[0] := 'https://drive.example.com';
   ServerPage.Values[1] := 'admin';
   ServerPage.Values[2] := '';
   ServerPage.Values[3] := 'E:';

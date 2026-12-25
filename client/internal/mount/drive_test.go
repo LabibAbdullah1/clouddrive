@@ -32,7 +32,7 @@ func TestNormalizeAndPickDriveLetter(t *testing.T) {
 
 func TestBuildArgsIncludesCacheLimits(t *testing.T) {
 	args := BuildArgs(Options{
-		ServerURL:    "https://clouddrive.subly.my.id/",
+		ServerURL:    "https://drive.example.com/",
 		Username:     "admin",
 		CacheMaxSize: "2G",
 		CacheMaxAge:  "15m",
@@ -40,7 +40,7 @@ func TestBuildArgsIncludesCacheLimits(t *testing.T) {
 	}, "E:", "OBSCURED")
 
 	checks := []string{
-		"https://clouddrive.subly.my.id/webdav",
+		"https://drive.example.com/webdav",
 		"writes",
 		"2G",
 		"15m",
