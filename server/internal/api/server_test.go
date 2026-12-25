@@ -457,6 +457,14 @@ func TestWebCRUDQuotaAndShareLinks(t *testing.T) {
 	}
 	_ = dataResp.Body.Close()
 
+	// Editor can soft-delete file inside shared folder (moves to trash, recoverable)
+	edDelReq, _ := http.NewRequest(http.MethodDelete, ts.URL+eBase+"/delete?"+eQuery+"&file_id="+ecOut.FileID, nil)
+	edDelResp, err := client.Do(edDelReq)
+	_ = edDelResp.Body.Close()
+	if err != nil || edDelResp.StatusCode != http.StatusOK {
+		t.Fatalf("editor delete failed: resp=%v err=%v", edDelResp, err)
+	}
+
 	// 4b. Tampered / unsigned share link is rejected with 403 Forbidden
 	unsignedPath, _, _ := strings.Cut(shRes.SharePath, "?")
 	forged, _ := client.Get(ts.URL + unsignedPath + "/download")
@@ -502,6 +510,14 @@ func TestWebCRUDQuotaAndShareLinks(t *testing.T) {
 	_ = idorResp.Body.Close()
 	if idorResp.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected 403 IDOR guard on folder share, got %d", idorResp.StatusCode)
+	}
+
+	// Viewer share CANNOT delete (403 Forbidden)
+	vDelReq, _ := http.NewRequest(http.MethodDelete, ts.URL+zipPath+"/delete?"+zipQuery+"&file_id="+up.FileID, nil)
+	vDelResp, _ := client.Do(vDelReq)
+	_ = vDelResp.Body.Close()
+	if vDelResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 when viewer tries to delete, got %d", vDelResp.StatusCode)
 	}
 
 	// 4d. Folder share with allow_upload=false rejects public upload (403)

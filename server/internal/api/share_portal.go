@@ -455,6 +455,41 @@ func (s *Server) handleShareRename(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleShareDelete(w http.ResponseWriter, r *http.Request) {
+	sh, token, _, ok := s.resolveSignedShare(w, r)
+	if !ok {
+		return
+	}
+	if !s.isShareUnlocked(r, sh, token) {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "password required", false)
+		return
+	}
+	if !sh.IsFolder || sh.Permission != "editor" {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "akses editor diperlukan", false)
+		return
+	}
+	fileID := strings.TrimSpace(r.URL.Query().Get("file_id"))
+	if fileID == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "file_id is required", false)
+		return
+	}
+	rec, err := s.db.GetFileByID(r.Context(), fileID)
+	if err != nil || rec.IsDeleted || !strings.HasPrefix(rec.RelPath, sh.FolderPath+"/") {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "file di luar folder share", false)
+		return
+	}
+	res, err := s.db.SoftDeleteFileTx(r.Context(), rec.FileID, rec.Version, s.cfg.TrashRetentionDays, "share_editor")
+	if err != nil {
+		writeError(w, http.StatusConflict, "VERSION_CONFLICT", err.Error(), false)
+		return
+	}
+	_ = s.store.MoveToTrash(res.File.FileID, res.File.RelPath)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"file_id":    res.File.FileID,
+		"is_deleted": true,
+	})
+}
+
 func (s *Server) handleShareUpload(w http.ResponseWriter, r *http.Request) {
 	sh, token, _, ok := s.resolveSignedShare(w, r)
 	if !ok {
@@ -607,6 +642,7 @@ const sharePortalHTML = `<!doctype html>
   .actions{display:flex;flex-wrap:wrap;gap:8px}
   .btn{min-height:38px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);font-size:13px;font-weight:500;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
   .btn:hover{background:var(--alt)}.btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}.btn-primary:hover{background:var(--accent-h)}
+  .btn-danger{color:#b91c1c;border-color:#f3c6c6}.btn-danger:hover{background:#fef2f2}
   .panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;overflow:hidden}
   table{width:100%%;border-collapse:collapse}th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--border)}
   th{font-size:12px;color:var(--muted);background:var(--alt)}tr:last-child td{border-bottom:0}
@@ -701,18 +737,50 @@ function renderFolder(){
   }
   for(const f of here){
     const d=f.rel_path.slice(prefix.length);
-    const renBtn=CFG.perm==='editor'?'<button class="btn" data-r="'+esc(f.file_id)+'">Rename</button>':'';
-    rows.push('<tr><td><div class="name">'+iconD+'<button class="link-btn" data-o="'+esc(f.file_id)+'">'+esc(d)+'</button></div></td><td class="muted">'+fmtB(f.size_bytes)+'</td><td><div class="row-act"><button class="btn" data-o="'+esc(f.file_id)+'">Buka</button><a class="btn" href="'+qUrl('/download','file_id='+encodeURIComponent(f.file_id))+'">Download</a>'+renBtn+'</div></td></tr>');
+    const edBtns=CFG.perm==='editor'?'<button class="btn" data-r="'+esc(f.file_id)+'">Rename</button><button class="btn btn-danger" data-del="'+esc(f.file_id)+'">Hapus</button>':'';
+    rows.push('<tr><td><div class="name">'+iconD+'<button class="link-btn" data-o="'+esc(f.file_id)+'">'+esc(d)+'</button></div></td><td class="muted">'+fmtB(f.size_bytes)+'</td><td><div class="row-act"><button class="btn" data-o="'+esc(f.file_id)+'">Buka</button><a class="btn" href="'+qUrl('/download','file_id='+encodeURIComponent(f.file_id))+'">Download</a>'+edBtns+'</div></td></tr>');
   }
   $('content').innerHTML='<div class="panel"><table><thead><tr><th>Nama</th><th>Ukuran</th><th style="text-align:right">Aksi</th></tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="3" class="empty">Folder ini kosong.</td></tr>')+'</tbody></table></div>';
   $('content').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{state.cwd=b.dataset.f;renderFolder()});
   $('content').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{const f=state.files.find(x=>x.file_id===b.dataset.o);if(f)openPreviewModal(f)});
-  $('content').querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{
+  $('content').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{
     const f=state.files.find(x=>x.file_id===b.dataset.r);if(!f)return;
-    const nx=prompt('Nama/path baru:',f.rel_path);if(!nx||nx===f.rel_path)return;
-    const rs=await fetch(qUrl('/rename'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_id:f.file_id,new_rel_path:nx.trim(),base_version:f.version})});
-    if(rs.ok){toast('Nama diperbarui.');await load()}else toast('Gagal rename.');
+    openRenameModal(f);
   });
+  $('content').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
+    const f=state.files.find(x=>x.file_id===b.dataset.del);if(!f)return;
+    openDeleteModal(f);
+  });
+}
+
+function openRenameModal(f){
+  $('modal-box').className='modal modal-sm';
+  $('modal-title').textContent='Ganti Nama File';
+  $('modal-actions').innerHTML='<button class="btn" id="m-close">Batal</button>';
+  $('modal-body').innerHTML='<label>Nama/path baru</label><input id="rn-in" type="text" value="'+esc(f.rel_path)+'"><div class="actions" style="justify-content:flex-end"><button class="btn btn-primary" id="rn-ok">Simpan</button></div>';
+  $('m-close').onclick=closeModal;
+  const submit=async()=>{
+    const nx=$('rn-in').value.trim();if(!nx||nx===f.rel_path){closeModal();return}
+    const rs=await fetch(qUrl('/rename'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_id:f.file_id,new_rel_path:nx,base_version:f.version})});
+    if(rs.ok){closeModal();toast('Nama diperbarui.');await load()}else toast('Gagal rename.');
+  };
+  $('rn-ok').onclick=submit;
+  $('rn-in').onkeydown=e=>{if(e.key==='Enter')submit()};
+  $('modal-bg').classList.remove('hidden');
+  setTimeout(()=>{$('rn-in').focus();$('rn-in').select()},20);
+}
+
+function openDeleteModal(f){
+  $('modal-box').className='modal modal-sm';
+  $('modal-title').textContent='Hapus File';
+  $('modal-actions').innerHTML='<button class="btn" id="m-close">Batal</button>';
+  $('modal-body').innerHTML='<p class="muted" style="margin:0 0 16px">Pindahkan <strong>'+esc(f.name)+'</strong> ke Trash? Admin tetap bisa memulihkannya selama 30 hari.</p><div class="actions" style="justify-content:flex-end"><button class="btn btn-danger" id="dl-ok">Hapus</button></div>';
+  $('m-close').onclick=closeModal;
+  $('dl-ok').onclick=async()=>{
+    const rs=await fetch(qUrl('/delete','file_id='+encodeURIComponent(f.file_id)),{method:'DELETE'});
+    if(rs.ok){closeModal();toast('File dipindahkan ke Trash.');await load()}else toast('Gagal menghapus file.');
+  };
+  $('modal-bg').classList.remove('hidden');
 }
 
 $('up-input').onchange=async e=>{

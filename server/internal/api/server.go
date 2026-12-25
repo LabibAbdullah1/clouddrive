@@ -135,6 +135,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /s/{token}/create", s.handleShareCreate)
 	s.mux.HandleFunc("PUT /s/{token}/content", s.handleShareSaveContent)
 	s.mux.HandleFunc("POST /s/{token}/rename", s.handleShareRename)
+	s.mux.HandleFunc("DELETE /s/{token}/delete", s.handleShareDelete)
 	s.mux.HandleFunc("POST /s/{token}/upload", s.handleShareUpload)
 }
 
