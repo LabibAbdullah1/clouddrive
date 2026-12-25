@@ -5,6 +5,14 @@ Self-hosted personal cloud drive written in Go: lightweight Linux server (`serve
 ## Documentation
 - [PRD v2.0.0](PRD.md)
 - [REST API v1 Spec](docs/api-spec.md)
+- [Install Guide (VPS, Shared Hosting, Windows)](docs/install.md)
+- [Audit Report](docs/audit-report.md)
+
+## Quick Install (Shared Hosting, Tanpa `sudo`)
+```bash
+curl -fsSL https://raw.githubusercontent.com/LabibAbdullah1/clouddrive/main/scripts/install-shared.sh \
+  | CLOUDDRIVE_ADMIN_USER="admin" CLOUDDRIVE_ADMIN_PASS="GANTI_PASSWORD_KUAT" bash
+```
 
 ## Structure
 - `shared/` — Cross-OS path sanitizer (`pathsanitize`) & API DTO contracts (`contract`).

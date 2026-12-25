@@ -37,8 +37,8 @@ Sudah disediakan script otomatis **`scripts/install-shared.sh`** yang berjalan 1
 
 2. **Di terminal shared hosting (1 perintah, tanpa `sudo`):**
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/USERNAME/NAMA_REPO/main/scripts/install-shared.sh \
-     | GITHUB_REPO="USERNAME/NAMA_REPO" CLOUDDRIVE_ADMIN_USER="admin" CLOUDDRIVE_ADMIN_PASS="GANTI_PASSWORD_KUAT" bash
+   curl -fsSL https://raw.githubusercontent.com/LabibAbdullah1/clouddrive/main/scripts/install-shared.sh \
+     | CLOUDDRIVE_ADMIN_USER="admin" CLOUDDRIVE_ADMIN_PASS="GANTI_PASSWORD_KUAT" bash
    ```
    *(Untuk **update versi**, cukup jalankan ulang perintah yang sama tanpa `CLOUDDRIVE_ADMIN_PASS` — script otomatis menghentikan server lama, mengganti binary, dan menyalakannya kembali.)*
 

@@ -5,18 +5,20 @@ set -euo pipefail
 # Tidak memerlukan sudo / root!
 #
 # Cara pakai (dari GitHub Release):
-#   GITHUB_REPO="username/clouddrive" bash scripts/install-shared.sh
+#   curl -fsSL https://raw.githubusercontent.com/LabibAbdullah1/clouddrive/main/scripts/install-shared.sh | bash
 #
 # Atau dari file binary lokal:
 #   ./scripts/install-shared.sh ./bin/clouddrive-server-linux-amd64
 #
 # Variabel opsional:
+#   GITHUB_REPO="LabibAbdullah1/clouddrive"
 #   CLOUDDRIVE_HOME="$HOME/clouddrive"
 #   CLOUDDRIVE_ADDR="127.0.0.1:8080"
 #   CLOUDDRIVE_WEBDAV="true"
 #   CLOUDDRIVE_ADMIN_USER="admin"
 #   CLOUDDRIVE_ADMIN_PASS="password-kuat"
 
+GITHUB_REPO="${GITHUB_REPO:-LabibAbdullah1/clouddrive}"
 INSTALL_HOME="${CLOUDDRIVE_HOME:-$HOME/clouddrive}"
 BIN_DIR="$INSTALL_HOME/bin"
 BIN_PATH="$BIN_DIR/clouddrive-server"
