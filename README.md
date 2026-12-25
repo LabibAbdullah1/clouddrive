@@ -8,6 +8,12 @@ Self-hosted personal cloud drive written in Go: lightweight Linux server (`serve
 - [Install Guide (VPS, Shared Hosting, Windows)](docs/install.md)
 - [Audit Report](docs/audit-report.md)
 
+## Download (GitHub Releases — Tanpa Bingung)
+| Platform | File yang Diunduh |
+| :--- | :--- |
+| **Windows 10/11 (Client)** | **`CloudDrive-Setup.exe`** *(satu-satunya installer Windows — sudah berisi `clouddrive.exe`, `clouddrive-tray.exe`, & icon)* |
+| **Server Linux / Shared Hosting** | **`clouddrive-server-linux-amd64`** *(otomatis diunduh oleh `install-shared.sh`)* |
+
 ## Quick Install (Shared Hosting, Tanpa `sudo`)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LabibAbdullah1/clouddrive/main/scripts/install-shared.sh \

@@ -16,6 +16,8 @@ DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=CloudDrive-Setup
+SetupIconFile=..\assets\clouddrive.ico
+UninstallDisplayIcon={app}\clouddrive.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -29,13 +31,14 @@ Name: "autostart"; Description: "Run CloudDrive automatically when Windows start
 [Files]
 Source: "..\bin\clouddrive.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\bin\clouddrive-tray.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\assets\clouddrive.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\client\configs\default.syncignore"; DestDir: "{%USERPROFILE}\CloudDrive"; DestName: ".syncignore"; Flags: onlyifdoesntexist
 
 [Icons]
-Name: "{group}\CloudDrive Tray"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\CloudDrive Tray"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\clouddrive.ico"
 Name: "{group}\Open Sync Folder"; Filename: "{%USERPROFILE}\CloudDrive"
 Name: "{group}\Uninstall CloudDrive"; Filename: "{uninstallexe}"
-Name: "{userstartup}\CloudDrive"; Filename: "{app}\{#MyAppExeName}"; Tasks: autostart
+Name: "{userstartup}\CloudDrive"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\clouddrive.ico"; Tasks: autostart
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch CloudDrive Tray now"; Flags: nowait postinstall skipifsilent

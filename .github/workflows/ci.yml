@@ -28,25 +28,24 @@ jobs:
       - name: Test
         run: go test -v ./shared/... ./server/... ./client/...
 
-      - name: Cross-compile static binaries
+      - name: Cross-compile server binary
         run: |
           mkdir -p dist
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/clouddrive-server-linux-amd64 ./server/cmd/server
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/clouddrive-server.exe ./server/cmd/server
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/clouddrive.exe ./client/cmd/client
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-H windowsgui -s -w" -o dist/clouddrive-tray.exe ./client/cmd/tray
-          (cd dist && sha256sum * > SHA256SUMS.txt)
+          (cd dist && sha256sum clouddrive-server-linux-amd64 > SHA256SUMS.txt)
 
       - uses: actions/upload-artifact@v4
         with:
-          name: clouddrive-binaries
+          name: clouddrive-server-linux
           path: dist/
 
       - name: Publish GitHub Release (on v* tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*
+          files: |
+            dist/clouddrive-server-linux-amd64
+            dist/SHA256SUMS.txt
           generate_release_notes: true
 
   windows-installer:

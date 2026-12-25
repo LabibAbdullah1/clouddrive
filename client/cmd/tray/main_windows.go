@@ -76,6 +76,7 @@ var (
 	procPostQuitMessage    = user32.NewProc("PostQuitMessage")
 	procDestroyWindow      = user32.NewProc("DestroyWindow")
 	procLoadIconW          = user32.NewProc("LoadIconW")
+	procLoadImageW         = user32.NewProc("LoadImageW")
 	procCreatePopupMenu    = user32.NewProc("CreatePopupMenu")
 	procAppendMenuW        = user32.NewProc("AppendMenuW")
 	procDestroyMenu        = user32.NewProc("DestroyMenu")
@@ -400,8 +401,27 @@ func (a *trayApp) runWindow() error {
 	return nil
 }
 
-func makeNotifyIcon(hwnd uintptr, tip string) notifyIconDataW {
+func loadTrayIcon() uintptr {
+	const (
+		imageIcon      = 1
+		lrLoadFromFile = 0x0010
+		lrDefaultSize  = 0x0040
+	)
+	if exe, err := os.Executable(); err == nil {
+		icoPath := filepath.Join(filepath.Dir(exe), "clouddrive.ico")
+		if _, err := os.Stat(icoPath); err == nil {
+			ptr, _ := syscall.UTF16PtrFromString(icoPath)
+			if h, _, _ := procLoadImageW.Call(0, uintptr(unsafe.Pointer(ptr)), imageIcon, 0, 0, lrLoadFromFile|lrDefaultSize); h != 0 {
+				return h
+			}
+		}
+	}
 	icon, _, _ := procLoadIconW.Call(0, idiApplication)
+	return icon
+}
+
+func makeNotifyIcon(hwnd uintptr, tip string) notifyIconDataW {
+	icon := loadTrayIcon()
 	var nid notifyIconDataW
 	nid.cbSize = uint32(unsafe.Sizeof(nid))
 	nid.hWnd = hwnd
