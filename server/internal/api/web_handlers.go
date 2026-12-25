@@ -11,7 +11,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -150,24 +149,11 @@ func (s *Server) handleSaveFileContent(w http.ResponseWriter, r *http.Request) {
 
 // handlePreviewDocx extracts readable paragraphs from word/document.xml inside
 // a .docx archive using only the Go stdlib (read-only preview for shared hosting).
-func (s *Server) handlePreviewDocx(w http.ResponseWriter, r *http.Request) {
-	fileID := r.PathValue("file_id")
-	meta, err := s.db.GetFileByID(r.Context(), fileID)
-	if err != nil || meta.IsDeleted {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
-		return
-	}
-	f, info, err := s.store.OpenBlob(meta.RelPath)
+// extractDocxText reads readable paragraphs from word/document.xml inside a .docx zip.
+func extractDocxText(r io.ReaderAt, size int64) (string, error) {
+	zr, err := zip.NewReader(r, size)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "blob missing", false)
-		return
-	}
-	defer f.Close()
-
-	zr, err := zip.NewReader(f, info.Size())
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_DOCX", "file bukan arsip .docx yang valid", false)
-		return
+		return "", errors.New("file bukan arsip .docx yang valid")
 	}
 	var docFile *zip.File
 	for _, zf := range zr.File {
@@ -177,14 +163,11 @@ func (s *Server) handlePreviewDocx(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if docFile == nil {
-		writeError(w, http.StatusBadRequest, "INVALID_DOCX", "word/document.xml tidak ditemukan", false)
-		return
+		return "", errors.New("word/document.xml tidak ditemukan")
 	}
-
 	rc, err := docFile.Open()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to open document.xml", true)
-		return
+		return "", err
 	}
 	defer rc.Close()
 
@@ -224,10 +207,31 @@ func (s *Server) handlePreviewDocx(w http.ResponseWriter, r *http.Request) {
 	if cur.Len() > 0 {
 		paragraphs = append(paragraphs, cur.String())
 	}
+	return strings.Join(paragraphs, "\n\n"), nil
+}
 
+func (s *Server) handlePreviewDocx(w http.ResponseWriter, r *http.Request) {
+	fileID := r.PathValue("file_id")
+	meta, err := s.db.GetFileByID(r.Context(), fileID)
+	if err != nil || meta.IsDeleted {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
+		return
+	}
+	f, info, err := s.store.OpenBlob(meta.RelPath)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "blob missing", false)
+		return
+	}
+	defer f.Close()
+
+	text, err := extractDocxText(f, info.Size())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_DOCX", err.Error(), false)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"rel_path": meta.RelPath,
-		"text":     strings.Join(paragraphs, "\n\n"),
+		"text":     text,
 	})
 }
 
@@ -369,6 +373,7 @@ type createShareRequest struct {
 	FolderPath     string `json:"folder_path"`
 	ExpiresInHours int    `json:"expires_in_hours"`
 	Password       string `json:"password"`
+	Permission     string `json:"permission"`
 	AllowUpload    bool   `json:"allow_upload"`
 }
 
@@ -456,6 +461,10 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 
 	rawBytes := make([]byte, 24)
 	_, _ = rand.Read(rawBytes)
+	perm := "viewer"
+	if req.Permission == "editor" || (folderPath != "" && req.AllowUpload) {
+		perm = "editor"
+	}
 	rawToken := base64.RawURLEncoding.EncodeToString(rawBytes)
 
 	var pwHash string
@@ -476,10 +485,13 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		expUnix = t.Unix()
 	}
 
+	signedPath := "/s/" + rawToken + "?" + s.shareQuery(rawToken, expUnix)
 	sh, err := s.db.CreateShareLink(r.Context(), db.ShareLink{
 		FileID:       fileID,
 		FolderPath:   folderPath,
-		AllowUpload:  folderPath != "" && req.AllowUpload,
+		AllowUpload:  folderPath != "" && perm == "editor",
+		Permission:   perm,
+		SharePath:    signedPath,
 		CreatedBy:    dev.UserID,
 		TokenPrefix:  rawToken[:8],
 		TokenHash:    hashShareToken(rawToken),
@@ -491,12 +503,12 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	signedPath := "/s/" + rawToken + "?" + s.shareQuery(rawToken, expUnix)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"share_id":     sh.ShareID,
 		"file_id":      fileID,
 		"folder_path":  folderPath,
 		"is_folder":    sh.IsFolder,
+		"permission":   sh.Permission,
 		"allow_upload": sh.AllowUpload,
 		"rel_path":     displayPath,
 		"share_path":   signedPath,
@@ -504,6 +516,38 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		"has_password": sh.HasPassword,
 		"expires_at":   sh.ExpiresAt,
 	})
+}
+
+func (s *Server) handleUpdateShare(w http.ResponseWriter, r *http.Request) {
+	dev, _ := deviceFromContext(r.Context())
+	shareID := r.PathValue("share_id")
+	var req struct {
+		Permission     string `json:"permission"`
+		Password       string `json:"password"`
+		RemovePassword bool   `json:"remove_password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", false)
+		return
+	}
+	updatePW := false
+	pwHash := ""
+	if req.RemovePassword {
+		updatePW = true
+	} else if req.Password != "" {
+		b, err := bcrypt.GenerateFromPassword([]byte(req.Password), 10)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to hash password", true)
+			return
+		}
+		updatePW = true
+		pwHash = string(b)
+	}
+	if err := s.db.UpdateShareLink(r.Context(), shareID, dev.UserID, req.Permission, updatePW, pwHash); err != nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "share link not found", false)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleListShares(w http.ResponseWriter, r *http.Request) {
@@ -559,235 +603,6 @@ func (s *Server) filesInFolder(r *http.Request, folderPath string) ([]db.FileRec
 	return out, nil
 }
 
-func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
-	sh, token, expUnix, ok := s.resolveSignedShare(w, r)
-	if !ok {
-		return
-	}
-	qs := s.shareQuery(token, expUnix)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-
-	title := html.EscapeString(filepath.Base(sh.RelPath))
-	safeToken := html.EscapeString(token)
-	var bodyHTML string
-
-	if sh.HasPassword {
-		pwUpload := ""
-		if sh.IsFolder && sh.AllowUpload {
-			pwUpload = fmt.Sprintf(`
-<hr style="border:0;border-top:1px solid #dfe3e8;margin:18px 0">
-<form method="POST" action="/s/%s/upload?%s" enctype="multipart/form-data">
-  <div class="meta" style="margin-bottom:8px">Atau upload file ke folder ini (maks. 50 MB):</div>
-  <input type="password" name="password" placeholder="Password link" required>
-  <input type="file" name="file" required>
-  <button class="btn" type="submit">Upload File</button>
-</form>`, safeToken, html.EscapeString(qs))
-		}
-		bodyHTML = fmt.Sprintf(`
-<div class="meta">%s</div>
-<form method="POST" action="/s/%s/unlock?%s">
-  <input type="password" name="password" placeholder="Masukkan password link" required autofocus>
-  <button class="btn" type="submit">Buka</button>
-</form>%s`,
-			func() string {
-				if sh.IsFolder {
-					return "Folder bersama"
-				}
-				return formatBytes(sh.SizeBytes)
-			}(), safeToken, html.EscapeString(qs), pwUpload)
-	} else if sh.IsFolder {
-		files, _ := s.filesInFolder(r, sh.FolderPath)
-		var rows strings.Builder
-		prefix := sh.FolderPath + "/"
-		for _, f := range files {
-			rel := html.EscapeString(strings.TrimPrefix(f.RelPath, prefix))
-			rows.WriteString(fmt.Sprintf(`<div class="row"><span class="fname">%s</span><a class="dl" href="/s/%s/download?%s&amp;file_id=%s">%s</a></div>`,
-				rel, safeToken, html.EscapeString(qs), url.QueryEscape(f.FileID), formatBytes(f.SizeBytes)))
-		}
-		if rows.Len() == 0 {
-			rows.WriteString(`<div class="meta">Folder kosong.</div>`)
-		}
-		uploadForm := ""
-		if sh.AllowUpload {
-			uploadForm = fmt.Sprintf(`
-<hr style="border:0;border-top:1px solid #dfe3e8;margin:18px 0">
-<form method="POST" action="/s/%s/upload?%s" enctype="multipart/form-data">
-  <div class="meta" style="margin-bottom:8px">Upload file ke folder ini (maks. 50 MB, tidak menimpa file lama):</div>
-  <input type="file" name="file" required>
-  <button class="btn" type="submit">Upload File</button>
-</form>`, safeToken, html.EscapeString(qs))
-		}
-		bodyHTML = fmt.Sprintf(`<div class="meta">%d file di folder ini</div><div class="list">%s</div><a class="btn" href="/s/%s/zip?%s">Download Semua (.zip)</a>%s`,
-			len(files), rows.String(), safeToken, html.EscapeString(qs), uploadForm)
-	} else {
-		bodyHTML = fmt.Sprintf(`<div class="meta">%s</div><a class="btn" href="/s/%s/download?%s">Download File</a>`,
-			formatBytes(sh.SizeBytes), safeToken, html.EscapeString(qs))
-	}
-
-	_, _ = fmt.Fprintf(w, `<!doctype html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>%s — CloudDrive</title>
-<style>
-  *{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#f4f5f7;color:#111827;padding:18px}
-  .card{width:100%%;max-width:480px;background:#fff;border:1px solid #dfe3e8;border-radius:10px;padding:24px;text-align:center}
-  h1{font-size:18px;margin:0 0 4px;word-break:break-word}.meta{font-size:13px;color:#52606d;margin-bottom:16px}
-  .list{text-align:left;border:1px solid #dfe3e8;border-radius:8px;margin-bottom:16px;max-height:300px;overflow:auto}
-  .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid #dfe3e8;font-size:13px}
-  .row:last-child{border-bottom:0}.fname{word-break:break-word}.dl{color:#0f52ba;font-weight:600;text-decoration:none;white-space:nowrap}
-  input{width:100%%;min-height:42px;padding:9px 12px;border:1px solid #dfe3e8;border-radius:6px;margin-bottom:10px;font-size:14px}
-  .btn{display:inline-flex;align-items:center;justify-content:center;width:100%%;min-height:44px;padding:0 16px;border:0;border-radius:6px;background:#0f52ba;color:#fff;font-weight:600;font-size:14px;text-decoration:none;cursor:pointer}
-  .btn:hover{background:#0a3d8f}.brand{font-size:12px;color:#7b8794;margin-top:16px}
-</style></head>
-<body><div class="card"><h1>%s</h1>%s<div class="brand">Signed link · CloudDrive</div></div></body></html>`,
-		title, title, bodyHTML)
-}
-
-func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
-	sh, token, expUnix, ok := s.resolveSignedShare(w, r)
-	if !ok {
-		return
-	}
-	key := clientIP(r) + "|share:" + hashShareToken(token)[:12]
-	if allowed, retryAfter := s.shareLimiter.check(key); !allowed {
-		w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfter))
-		http.Error(w, "Terlalu banyak percobaan password. Coba lagi beberapa menit.", http.StatusTooManyRequests)
-		return
-	}
-	pw := r.FormValue("password")
-	if sh.HasPassword && bcrypt.CompareHashAndPassword([]byte(sh.PasswordHash), []byte(pw)) != nil {
-		s.shareLimiter.recordFailure(key)
-		http.Error(w, "Password salah.", http.StatusUnauthorized)
-		return
-	}
-	s.shareLimiter.reset(key)
-	if sh.IsFolder {
-		s.serveSharedZip(w, r, sh)
-		return
-	}
-	_ = expUnix
-	s.serveSharedBlob(w, r, sh.ShareID, sh.RelPath)
-}
-
-func (s *Server) handleShareDownload(w http.ResponseWriter, r *http.Request) {
-	sh, _, _, ok := s.resolveSignedShare(w, r)
-	if !ok {
-		return
-	}
-	if sh.HasPassword {
-		http.Error(w, "Link ini dilindungi password.", http.StatusUnauthorized)
-		return
-	}
-	if sh.IsFolder {
-		fileID := strings.TrimSpace(r.URL.Query().Get("file_id"))
-		if fileID == "" {
-			s.serveSharedZip(w, r, sh)
-			return
-		}
-		rec, err := s.db.GetFileByID(r.Context(), fileID)
-		if err != nil || rec.IsDeleted || !strings.HasPrefix(rec.RelPath, sh.FolderPath+"/") {
-			http.Error(w, "File tidak berada dalam folder yang dibagikan.", http.StatusForbidden)
-			return
-		}
-		s.serveSharedBlob(w, r, sh.ShareID, rec.RelPath)
-		return
-	}
-	s.serveSharedBlob(w, r, sh.ShareID, sh.RelPath)
-}
-
-func (s *Server) handleShareZip(w http.ResponseWriter, r *http.Request) {
-	sh, _, _, ok := s.resolveSignedShare(w, r)
-	if !ok {
-		return
-	}
-	if sh.HasPassword {
-		http.Error(w, "Link ini dilindungi password.", http.StatusUnauthorized)
-		return
-	}
-	if !sh.IsFolder {
-		http.Error(w, "Link ini bukan folder.", http.StatusBadRequest)
-		return
-	}
-	s.serveSharedZip(w, r, sh)
-}
-
-func (s *Server) handleShareUpload(w http.ResponseWriter, r *http.Request) {
-	sh, token, expUnix, ok := s.resolveSignedShare(w, r)
-	if !ok {
-		return
-	}
-	if !sh.IsFolder || !sh.AllowUpload {
-		http.Error(w, "Upload tidak diizinkan pada link ini.", http.StatusForbidden)
-		return
-	}
-	ip := clientIP(r)
-	if !s.uploadLimiter.allow(ip) {
-		w.Header().Set("Retry-After", "60")
-		http.Error(w, "Terlalu banyak upload. Coba lagi sebentar.", http.StatusTooManyRequests)
-		return
-	}
-
-	const maxPublicUploadBytes = 50 << 20 // 50 MiB
-	r.Body = http.MaxBytesReader(w, r.Body, maxPublicUploadBytes)
-	if err := r.ParseMultipartForm(16 << 20); err != nil {
-		http.Error(w, "File terlalu besar atau form tidak valid (maks. 50 MB).", http.StatusRequestEntityTooLarge)
-		return
-	}
-
-	if sh.HasPassword {
-		key := ip + "|share:" + hashShareToken(token)[:12]
-		if allowed, retryAfter := s.shareLimiter.check(key); !allowed {
-			w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfter))
-			http.Error(w, "Terlalu banyak percobaan password.", http.StatusTooManyRequests)
-			return
-		}
-		if bcrypt.CompareHashAndPassword([]byte(sh.PasswordHash), []byte(r.FormValue("password"))) != nil {
-			s.shareLimiter.recordFailure(key)
-			http.Error(w, "Password salah.", http.StatusUnauthorized)
-			return
-		}
-		s.shareLimiter.reset(key)
-	}
-
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		http.Error(w, "File wajib dipilih.", http.StatusBadRequest)
-		return
-	}
-	defer file.Close()
-
-	baseName := filepath.Base(header.Filename)
-	relCandidate, err := pathsanitize.Sanitize(sh.FolderPath + "/" + baseName)
-	if err != nil || isSystemSecretPath(relCandidate) {
-		http.Error(w, "Nama file tidak diizinkan.", http.StatusForbidden)
-		return
-	}
-
-	// Anti-overwrite: append " (1)", " (2)", etc. if a file already exists at that path.
-	finalPath := s.uniqueRelPath(r, relCandidate)
-	size, hashHex, err := s.store.WriteBlobStream(finalPath, file)
-	if err != nil {
-		http.Error(w, "Gagal menyimpan file.", http.StatusInternalServerError)
-		return
-	}
-	if _, err := s.db.UpsertFileTx(r.Context(), finalPath, size, hashHex, 0, "share_upload"); err != nil {
-		_ = s.store.DeleteBlob(finalPath)
-		http.Error(w, "Gagal mencatat metadata file.", http.StatusInternalServerError)
-		return
-	}
-
-	qs := s.shareQuery(token, expUnix)
-	if strings.Contains(r.Header.Get("Accept"), "application/json") {
-		writeJSON(w, http.StatusCreated, map[string]any{
-			"rel_path":   finalPath,
-			"size_bytes": size,
-		})
-		return
-	}
-	http.Redirect(w, r, "/s/"+token+"?"+qs, http.StatusSeeOther)
-}
-
 func (s *Server) uniqueRelPath(r *http.Request, relPath string) string {
 	if _, err := s.db.GetActiveFileByPath(r.Context(), relPath); errors.Is(err, db.ErrNotFound) {
 		return relPath
@@ -806,53 +621,6 @@ func (s *Server) uniqueRelPath(r *http.Request, relPath string) string {
 		}
 	}
 	return fmt.Sprintf("%s/%s-%d%s", dir, name, time.Now().UnixNano(), ext)
-}
-
-func (s *Server) serveSharedZip(w http.ResponseWriter, r *http.Request, sh db.ShareLink) {
-	files, err := s.filesInFolder(r, sh.FolderPath)
-	if err != nil {
-		http.Error(w, "Gagal membaca isi folder.", http.StatusInternalServerError)
-		return
-	}
-	s.db.IncrementShareDownload(r.Context(), sh.ShareID)
-	zipName := strings.ReplaceAll(filepath.Base(sh.FolderPath), `"`, "") + ".zip"
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, zipName))
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-
-	zw := zip.NewWriter(w)
-	defer zw.Close()
-	prefix := sh.FolderPath + "/"
-	for _, rec := range files {
-		f, _, err := s.store.OpenBlob(rec.RelPath)
-		if err != nil {
-			continue
-		}
-		entry, err := zw.Create(strings.TrimPrefix(rec.RelPath, prefix))
-		if err == nil {
-			_, _ = io.Copy(entry, f)
-		}
-		_ = f.Close()
-	}
-}
-
-func (s *Server) serveSharedBlob(w http.ResponseWriter, r *http.Request, shareID, relPath string) {
-	if isSystemSecretPath(relPath) {
-		http.Error(w, "File tidak tersedia.", http.StatusForbidden)
-		return
-	}
-	f, info, err := s.store.OpenBlob(relPath)
-	if err != nil {
-		http.Error(w, "File tidak tersedia.", http.StatusNotFound)
-		return
-	}
-	defer f.Close()
-
-	s.db.IncrementShareDownload(r.Context(), shareID)
-	fileName := filepath.Base(relPath)
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, strings.ReplaceAll(fileName, `"`, "")))
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeContent(w, r, fileName, info.ModTime(), f)
 }
 
 func formatBytes(b int64) string {

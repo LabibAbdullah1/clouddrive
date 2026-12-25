@@ -624,12 +624,13 @@
         <option value="720">30 hari</option>
         <option value="0">Tanpa batas</option>
       </select>
+      <label for="share-perm">Akses penerima</label>
+      <select id="share-perm">
+        <option value="viewer" selected>Lihat saja (Viewer)</option>
+        <option value="editor">Editor (Upload, Buat Folder, Edit, Rename)</option>
+      </select>
       <label for="share-pw">Password (opsional)</label>
       <input id="share-pw" type="password" placeholder="Kosongkan agar bisa diakses publik">
-      <label id="share-upload-wrap" class="hidden" style="display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer">
-        <input id="share-allow-upload" type="checkbox" style="width:18px;height:18px;min-height:18px">
-        <span>Izinkan penerima upload file (maks. 50 MB, tidak menimpa)</span>
-      </label>
       <div id="share-out" class="share-out hidden"></div>
       <div class="modal-foot">
         <button class="btn" id="share-close" type="button">Tutup</button>
@@ -666,6 +667,28 @@
         </div>
       </div>
       <div id="viewer-body"></div>
+    </div>
+  </div>
+
+  <div id="manage-share-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="manage-share-title">
+    <div class="modal">
+      <h2 id="manage-share-title">Kelola Link Berbagi</h2>
+      <p id="manage-share-name" class="modal-desc"></p>
+      <label for="manage-perm">Akses</label>
+      <select id="manage-perm">
+        <option value="viewer">Lihat saja (Viewer)</option>
+        <option value="editor">Editor (Upload, Buat Folder, Edit, Rename)</option>
+      </select>
+      <label for="manage-pw">Password baru (kosongkan jika tidak ingin diubah)</label>
+      <input id="manage-pw" type="password" placeholder="Set atau ganti password">
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer">
+        <input id="manage-rm-pw" type="checkbox" style="width:18px;height:18px;min-height:18px">
+        <span>Hapus password dari link ini</span>
+      </label>
+      <div class="modal-foot">
+        <button class="btn" id="manage-close" type="button">Batal</button>
+        <button class="btn btn-primary" id="manage-save" type="button">Simpan</button>
+      </div>
     </div>
   </div>
 
@@ -941,16 +964,25 @@ function render() {
       </div></td>
     </tr>`).join('') : renderStateRow(3, 'Trash kosong', 'File yang dihapus akan disimpan sementara di sini selama 30 hari.');
   } else {
-    thead.innerHTML = '<tr><th>File</th><th>Token</th><th>Download</th><th style="text-align:right">Aksi</th></tr>';
+    thead.innerHTML = '<tr><th>File / Folder</th><th>Akses</th><th>Download</th><th style="text-align:right">Aksi</th></tr>';
     const items = state.shares.filter(s => !q || s.rel_path.toLowerCase().includes(q));
-    tbody.innerHTML = items.length ? items.map(s => `<tr>
-      <td><div class="name-cell">${s.is_folder ? iconFolder : iconLink}<span>${esc(s.rel_path)}${s.is_folder ? (s.allow_upload ? ' (Folder · Upload)' : ' (Folder)') : ''}</span>${s.has_password ? iconLock : ''}</div></td>
-      <td class="size-cell">${esc(s.token_prefix)}…</td>
+    tbody.innerHTML = items.length ? items.map(s => {
+      const fullUrl = s.share_path ? (location.origin + s.share_path) : '';
+      const permLabel = s.permission === 'editor' ? 'Editor' : 'Viewer';
+      const openBtn = fullUrl ? `<a class="btn btn-sm" href="${esc(fullUrl)}" target="_blank" rel="noopener">Buka</a>` : '';
+      const copyBtn = fullUrl ? `<button class="btn btn-sm" onclick="copyShareUrl('${esc(fullUrl)}')" type="button">Salin Link</button>` : '';
+      return `<tr>
+      <td><div class="name-cell">${s.is_folder ? iconFolder : iconLink}<span>${esc(s.rel_path)}${s.is_folder ? ' (Folder)' : ''}</span>${s.has_password ? iconLock : ''}</div></td>
+      <td class="size-cell">${permLabel}</td>
       <td class="size-cell">${s.download_count}x</td>
       <td class="actions-cell"><div class="row-actions">
+        ${openBtn}
+        ${copyBtn}
+        <button class="btn btn-sm" onclick="openManageShare('${esc(s.share_id)}','${esc(s.rel_path)}','${esc(s.permission)}')" type="button">Kelola</button>
         <button class="btn btn-sm btn-danger" onclick="revokeShare('${esc(s.share_id)}')" type="button">Revoke</button>
       </div></td>
-    </tr>`).join('') : renderStateRow(4, 'Belum ada link aktif', 'Pilih file di menu Files lalu tekan Share untuk membuat tautan berbagi.');
+    </tr>`;
+    }).join('') : renderStateRow(4, 'Belum ada link aktif', 'Pilih file atau folder di menu Files lalu tekan Share untuk membuat tautan berbagi.');
   }
 }
 
@@ -1002,20 +1034,52 @@ window.purgeFile = async id => {
 window.openShare = (id, path) => {
   state.shareTarget = { file_id: id };
   $('share-file-name').textContent = path;
+  $('share-perm').value = 'viewer';
   $('share-pw').value = '';
-  $('share-allow-upload').checked = false;
-  $('share-upload-wrap').classList.add('hidden');
   $('share-out').classList.add('hidden');
   $('share-modal').classList.remove('hidden');
 };
 window.openShareFolder = path => {
   state.shareTarget = { folder_path: path };
   $('share-file-name').textContent = 'Folder: ' + path;
+  $('share-perm').value = 'viewer';
   $('share-pw').value = '';
-  $('share-allow-upload').checked = false;
-  $('share-upload-wrap').classList.remove('hidden');
   $('share-out').classList.add('hidden');
   $('share-modal').classList.remove('hidden');
+};
+window.copyShareUrl = async u => {
+  await navigator.clipboard.writeText(u);
+  toast('Link disalin ke clipboard.');
+};
+let manageShareId = '';
+window.openManageShare = (id, path, perm) => {
+  manageShareId = id;
+  $('manage-share-name').textContent = path;
+  $('manage-perm').value = perm === 'editor' ? 'editor' : 'viewer';
+  $('manage-pw').value = '';
+  $('manage-rm-pw').checked = false;
+  $('manage-share-modal').classList.remove('hidden');
+};
+const closeManage = () => $('manage-share-modal').classList.add('hidden');
+$('manage-close').onclick = closeManage;
+$('manage-share-modal').onclick = e => { if (e.target === $('manage-share-modal')) closeManage(); };
+$('manage-save').onclick = async () => {
+  const res = await apiFetch('/api/v1/shares/' + encodeURIComponent(manageShareId), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      permission: $('manage-perm').value,
+      password: $('manage-pw').value,
+      remove_password: $('manage-rm-pw').checked,
+    }),
+  });
+  if (res.ok) {
+    closeManage();
+    toast('Pengaturan link diperbarui.');
+    await refreshAll();
+  } else {
+    toast('Gagal memperbarui link.');
+  }
 };
 const closeShare = () => $('share-modal').classList.add('hidden');
 $('share-close').onclick = closeShare;
@@ -1156,10 +1220,12 @@ document.addEventListener('keydown', e => {
 });
 
 $('share-create').onclick = async () => {
+  const perm = $('share-perm').value;
   const payload = Object.assign({}, state.shareTarget, {
     expires_in_hours: parseInt($('share-exp').value, 10),
     password: $('share-pw').value,
-    allow_upload: Boolean(state.shareTarget?.folder_path && $('share-allow-upload').checked),
+    permission: perm,
+    allow_upload: Boolean(state.shareTarget?.folder_path && perm === 'editor'),
   });
   const res = await apiFetch('/api/v1/shares', {
     method: 'POST',

@@ -512,6 +512,8 @@ type ShareLink struct {
 	FolderPath    string     `json:"folder_path,omitempty"`
 	IsFolder      bool       `json:"is_folder"`
 	AllowUpload   bool       `json:"allow_upload"`
+	Permission    string     `json:"permission"` // "viewer" | "editor"
+	SharePath     string     `json:"share_path"`
 	RelPath       string     `json:"rel_path"`
 	SizeBytes     int64      `json:"size_bytes"`
 	CreatedBy     string     `json:"created_by"`
@@ -590,9 +592,14 @@ func (s *Store) CreateShareLink(ctx context.Context, sh ShareLink) (ShareLink, e
 		expires = sql.NullString{String: sh.ExpiresAt.UTC().Format(time.RFC3339Nano), Valid: true}
 	}
 
+	if sh.Permission != "editor" {
+		sh.Permission = "viewer"
+	}
 	allowUpload := 0
-	if sh.IsFolder && sh.AllowUpload {
+	if sh.IsFolder && (sh.AllowUpload || sh.Permission == "editor") {
 		allowUpload = 1
+		sh.AllowUpload = true
+		sh.Permission = "editor"
 	} else {
 		sh.AllowUpload = false
 	}
@@ -600,9 +607,10 @@ func (s *Store) CreateShareLink(ctx context.Context, sh ShareLink) (ShareLink, e
 	_, err := s.sql.ExecContext(ctx, `
 		INSERT INTO share_links (
 			share_id, file_id, folder_path, created_by, token_prefix, token_hash,
-			password_hash, expires_at, download_count, revoked_at, created_at, allow_upload
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)
-	`, sh.ShareID, fileID, folderPath, sh.CreatedBy, sh.TokenPrefix, sh.TokenHash, pwHash, expires, now.Format(time.RFC3339Nano), allowUpload)
+			password_hash, expires_at, download_count, revoked_at, created_at, allow_upload,
+			permission, share_path
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?)
+	`, sh.ShareID, fileID, folderPath, sh.CreatedBy, sh.TokenPrefix, sh.TokenHash, pwHash, expires, now.Format(time.RFC3339Nano), allowUpload, sh.Permission, sh.SharePath)
 	if err != nil {
 		return ShareLink{}, err
 	}
@@ -618,14 +626,14 @@ func (s *Store) GetActiveShareByTokenHash(ctx context.Context, tokenHash string)
 	err := s.sql.QueryRowContext(ctx, `
 		SELECT sl.share_id, sl.file_id, sl.folder_path, f.rel_path, f.size_bytes, f.is_deleted,
 			sl.created_by, sl.token_prefix, sl.token_hash, sl.password_hash, sl.expires_at,
-			sl.download_count, sl.revoked_at, sl.created_at, sl.allow_upload
+			sl.download_count, sl.revoked_at, sl.created_at, sl.allow_upload, sl.permission, sl.share_path
 		FROM share_links sl
 		LEFT JOIN files f ON f.file_id = sl.file_id
 		WHERE sl.token_hash = ? AND sl.revoked_at IS NULL
 	`, tokenHash).Scan(
 		&sh.ShareID, &fileID, &folderPath, &relPath, &sizeBytes, &isDeleted,
 		&sh.CreatedBy, &sh.TokenPrefix, &sh.TokenHash, &pwHash, &expires,
-		&sh.DownloadCount, &revoked, &created, &allowUploadInt,
+		&sh.DownloadCount, &revoked, &created, &allowUploadInt, &sh.Permission, &sh.SharePath,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ShareLink{}, ErrNotFound
@@ -634,6 +642,9 @@ func (s *Store) GetActiveShareByTokenHash(ctx context.Context, tokenHash string)
 		return ShareLink{}, err
 	}
 	sh.AllowUpload = allowUploadInt.Valid && allowUploadInt.Int64 == 1
+	if sh.Permission == "" {
+		sh.Permission = "viewer"
+	}
 	if fileID.Valid {
 		if isDeleted.Valid && isDeleted.Int64 == 1 {
 			return ShareLink{}, ErrNotFound
@@ -665,7 +676,7 @@ func (s *Store) ListShareLinks(ctx context.Context, userID string) ([]ShareLink,
 	rows, err := s.sql.QueryContext(ctx, `
 		SELECT sl.share_id, sl.file_id, sl.folder_path, f.rel_path, f.size_bytes, f.is_deleted,
 			sl.created_by, sl.token_prefix, sl.token_hash, sl.password_hash, sl.expires_at,
-			sl.download_count, sl.revoked_at, sl.created_at, sl.allow_upload
+			sl.download_count, sl.revoked_at, sl.created_at, sl.allow_upload, sl.permission, sl.share_path
 		FROM share_links sl
 		LEFT JOIN files f ON f.file_id = sl.file_id
 		WHERE sl.created_by = ? AND sl.revoked_at IS NULL
@@ -686,11 +697,14 @@ func (s *Store) ListShareLinks(ctx context.Context, userID string) ([]ShareLink,
 		if err := rows.Scan(
 			&sh.ShareID, &fileID, &folderPath, &relPath, &sizeBytes, &isDeleted,
 			&sh.CreatedBy, &sh.TokenPrefix, &sh.TokenHash, &pwHash, &expires,
-			&sh.DownloadCount, &revoked, &created, &allowUploadInt,
+			&sh.DownloadCount, &revoked, &created, &allowUploadInt, &sh.Permission, &sh.SharePath,
 		); err != nil {
 			return nil, err
 		}
 		sh.AllowUpload = allowUploadInt.Valid && allowUploadInt.Int64 == 1
+		if sh.Permission == "" {
+			sh.Permission = "viewer"
+		}
 		if fileID.Valid {
 			if isDeleted.Valid && isDeleted.Int64 == 1 {
 				continue
@@ -717,6 +731,43 @@ func (s *Store) ListShareLinks(ctx context.Context, userID string) ([]ShareLink,
 		out = append(out, sh)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) UpdateShareLink(ctx context.Context, shareID, userID, permission string, updatePassword bool, passwordHash string) error {
+	if permission != "editor" {
+		permission = "viewer"
+	}
+	allowUpload := 0
+	if permission == "editor" {
+		allowUpload = 1
+	}
+
+	var res sql.Result
+	var err error
+	if updatePassword {
+		var pw sql.NullString
+		if passwordHash != "" {
+			pw = sql.NullString{String: passwordHash, Valid: true}
+		}
+		res, err = s.sql.ExecContext(ctx, `
+			UPDATE share_links
+			SET permission = ?, allow_upload = CASE WHEN folder_path IS NOT NULL THEN ? ELSE 0 END, password_hash = ?
+			WHERE share_id = ? AND created_by = ? AND revoked_at IS NULL
+		`, permission, allowUpload, pw, shareID, userID)
+	} else {
+		res, err = s.sql.ExecContext(ctx, `
+			UPDATE share_links
+			SET permission = ?, allow_upload = CASE WHEN folder_path IS NOT NULL THEN ? ELSE 0 END
+			WHERE share_id = ? AND created_by = ? AND revoked_at IS NULL
+		`, permission, allowUpload, shareID, userID)
+	}
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) RevokeShareLink(ctx context.Context, shareID, userID string) error {

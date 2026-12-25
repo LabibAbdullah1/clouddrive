@@ -122,13 +122,19 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("POST /api/v1/shares", s.requireAuth(s.handleCreateShare))
 	s.mux.HandleFunc("GET /api/v1/shares", s.requireAuth(s.handleListShares))
+	s.mux.HandleFunc("PATCH /api/v1/shares/{share_id}", s.requireAuth(s.handleUpdateShare))
 	s.mux.HandleFunc("DELETE /api/v1/shares/{share_id}", s.requireAuth(s.handleRevokeShare))
 
-	// Public HMAC-signed share link routes (no bearer token required).
+	// Public HMAC-signed share portal routes (no bearer token required).
 	s.mux.HandleFunc("GET /s/{token}", s.handleSharePage)
 	s.mux.HandleFunc("POST /s/{token}/unlock", s.handleShareUnlock)
+	s.mux.HandleFunc("GET /s/{token}/data", s.handleShareData)
 	s.mux.HandleFunc("GET /s/{token}/download", s.handleShareDownload)
 	s.mux.HandleFunc("GET /s/{token}/zip", s.handleShareZip)
+	s.mux.HandleFunc("GET /s/{token}/preview-docx", s.handleSharePreviewDocx)
+	s.mux.HandleFunc("POST /s/{token}/create", s.handleShareCreate)
+	s.mux.HandleFunc("PUT /s/{token}/content", s.handleShareSaveContent)
+	s.mux.HandleFunc("POST /s/{token}/rename", s.handleShareRename)
 	s.mux.HandleFunc("POST /s/{token}/upload", s.handleShareUpload)
 }
 

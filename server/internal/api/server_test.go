@@ -368,13 +368,76 @@ func TestWebCRUDQuotaAndShareLinks(t *testing.T) {
 		t.Fatalf("expected 401 for protected share, got %d", unauthDL.StatusCode)
 	}
 
-	// Unlock with valid password succeeds
+	// Unlock with valid password sets HttpOnly session cookie (invalidated when password changes)
+	noRedirClient := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	form := url.Values{"password": {"rahasia"}}
-	okUnlock, _ := client.Post(ts.URL+shPwBase+"/unlock?"+shPwQuery, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
-	unlockBytes, _ := io.ReadAll(okUnlock.Body)
+	okUnlock, _ := noRedirClient.Post(ts.URL+shPwBase+"/unlock?"+shPwQuery, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
 	_ = okUnlock.Body.Close()
-	if okUnlock.StatusCode != http.StatusOK || string(unlockBytes) != "halo share" {
-		t.Fatalf("unlock failed: status=%d body=%q", okUnlock.StatusCode, unlockBytes)
+	if okUnlock.StatusCode != http.StatusSeeOther {
+		t.Fatalf("expected 303 redirect after unlock, got %d", okUnlock.StatusCode)
+	}
+	var authCookie *http.Cookie
+	for _, ck := range okUnlock.Cookies() {
+		if strings.HasPrefix(ck.Name, "cd_sh_") && ck.HttpOnly {
+			authCookie = ck
+		}
+	}
+	if authCookie == nil {
+		t.Fatal("expected HttpOnly share session cookie after unlock")
+	}
+
+	// Using the unlocked cookie allows downloading the protected file
+	dlReq, _ := http.NewRequest(http.MethodGet, ts.URL+shPwBase+"/download?"+shPwQuery, nil)
+	dlReq.AddCookie(authCookie)
+	okDL, _ := client.Do(dlReq)
+	unlockBytes, _ := io.ReadAll(okDL.Body)
+	_ = okDL.Body.Close()
+	if okDL.StatusCode != http.StatusOK || string(unlockBytes) != "halo share" {
+		t.Fatalf("unlocked download failed: status=%d body=%q", okDL.StatusCode, unlockBytes)
+	}
+
+	// Admin changes password -> old session cookie is immediately invalidated!
+	patchResp := doAuth(http.MethodPatch, "/api/v1/shares/"+shPwRes.ShareID, bytes.NewReader([]byte(`{"permission":"viewer","password":"baru"}`)), "application/json")
+	_ = patchResp.Body.Close()
+	if patchResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("patch share status=%d", patchResp.StatusCode)
+	}
+	staleReq, _ := http.NewRequest(http.MethodGet, ts.URL+shPwBase+"/download?"+shPwQuery, nil)
+	staleReq.AddCookie(authCookie)
+	staleResp, _ := client.Do(staleReq)
+	_ = staleResp.Body.Close()
+	if staleResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected old cookie invalidated (401) after password change, got %d", staleResp.StatusCode)
+	}
+
+	// Editor share allows creating subfolder/file & editing content inside shared folder
+	edBody := []byte(`{"folder_path":"docs","expires_in_hours":24,"permission":"editor"}`)
+	esr := doAuth(http.MethodPost, "/api/v1/shares", bytes.NewReader(edBody), "application/json")
+	var eShRes struct {
+		SharePath string `json:"share_path"`
+	}
+	_ = json.NewDecoder(esr.Body).Decode(&eShRes)
+	_ = esr.Body.Close()
+	eBase, eQuery, _ := strings.Cut(eShRes.SharePath, "?")
+
+	ecResp, _ := client.Post(ts.URL+eBase+"/create?"+eQuery, "application/json", bytes.NewReader([]byte(`{"rel_path":"sub/hello.txt","content":"v1"}`)))
+	var ecOut struct {
+		FileID  string `json:"file_id"`
+		Version int64  `json:"version"`
+	}
+	_ = json.NewDecoder(ecResp.Body).Decode(&ecOut)
+	_ = ecResp.Body.Close()
+	if ecResp.StatusCode != http.StatusCreated {
+		t.Fatalf("editor create failed: status=%d", ecResp.StatusCode)
+	}
+	putEd, _ := http.NewRequest(http.MethodPut, ts.URL+eBase+"/content?"+eQuery, bytes.NewReader([]byte(fmt.Sprintf(`{"file_id":"%s","content":"v2","base_version":%d}`, ecOut.FileID, ecOut.Version))))
+	putEd.Header.Set("Content-Type", "application/json")
+	putEdResp, _ := client.Do(putEd)
+	_ = putEdResp.Body.Close()
+	if putEdResp.StatusCode != http.StatusOK {
+		t.Fatalf("editor save failed: status=%d", putEdResp.StatusCode)
 	}
 
 	// 4b. Tampered / unsigned share link is rejected with 403 Forbidden
@@ -466,11 +529,11 @@ func TestWebCRUDQuotaAndShareLinks(t *testing.T) {
 		}
 		_ = json.NewDecoder(uresp.Body).Decode(&out)
 		_ = uresp.Body.Close()
-		if i == 0 && out.RelPath != "docs/drop.txt" {
-			t.Fatalf("expected docs/drop.txt, got %q", out.RelPath)
+		if i == 0 && out.RelPath != "drop.txt" {
+			t.Fatalf("expected drop.txt, got %q", out.RelPath)
 		}
-		if i == 1 && out.RelPath != "docs/drop (1).txt" {
-			t.Fatalf("expected anti-overwrite docs/drop (1).txt, got %q", out.RelPath)
+		if i == 1 && out.RelPath != "drop (1).txt" {
+			t.Fatalf("expected anti-overwrite drop (1).txt, got %q", out.RelPath)
 		}
 	}
 
