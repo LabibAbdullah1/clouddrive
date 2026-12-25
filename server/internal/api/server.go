@@ -478,21 +478,22 @@ func (s *Server) handleRename(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
 		return
 	}
-	res, err := s.db.RenameFileTx(r.Context(), req.FileID, newPath, req.BaseVersion, dev.ClientID)
-	if errors.Is(err, db.ErrVersionConflict) {
-		writeError(w, http.StatusConflict, "VERSION_CONFLICT", err.Error(), false)
-		return
-	}
-	if errors.Is(err, db.ErrCaseCollision) || errors.Is(err, db.ErrAlreadyExists) {
-		writeError(w, http.StatusConflict, "CASE_COLLISION", err.Error(), false)
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to rename metadata", true)
-		return
-	}
 	if err := s.store.MoveBlob(existing.RelPath, newPath); err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to move blob", true)
+		return
+	}
+	res, err := s.db.RenameFileTx(r.Context(), req.FileID, newPath, req.BaseVersion, dev.ClientID)
+	if err != nil {
+		_ = s.store.MoveBlob(newPath, existing.RelPath) // rollback disk move
+		if errors.Is(err, db.ErrVersionConflict) {
+			writeError(w, http.StatusConflict, "VERSION_CONFLICT", err.Error(), false)
+			return
+		}
+		if errors.Is(err, db.ErrCaseCollision) || errors.Is(err, db.ErrAlreadyExists) {
+			writeError(w, http.StatusConflict, "CASE_COLLISION", err.Error(), false)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to rename metadata", true)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

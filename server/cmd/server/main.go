@@ -17,6 +17,7 @@ import (
 	"clouddrive/server/internal/api"
 	"clouddrive/server/internal/db"
 	"clouddrive/server/internal/storage"
+	"clouddrive/server/internal/webdav"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -54,6 +55,7 @@ func runServe(args []string) {
 	addr := fs.String("addr", envOr("CLOUDDRIVE_ADDR", ":8080"), "HTTP listen address")
 	dataDir := fs.String("data-dir", envOr("CLOUDDRIVE_DATA_DIR", "./clouddrive_data"), "storage root directory")
 	dbPath := fs.String("db", envOr("CLOUDDRIVE_DB_PATH", ""), "SQLite database path (default <data-dir>/clouddrive.db)")
+	enableWebDAV := fs.Bool("webdav", envOr("CLOUDDRIVE_ENABLE_WEBDAV", "true") == "true", "enable /webdav/ endpoint with metadata sync hooks")
 	_ = fs.Parse(args)
 
 	if *dbPath == "" {
@@ -76,10 +78,17 @@ func runServe(args []string) {
 	cfg := api.DefaultConfig()
 	apiSrv := api.NewServer(store, blobs, cfg)
 
+	rootMux := http.NewServeMux()
+	rootMux.Handle("/", apiSrv.Handler())
+	if *enableWebDAV {
+		rootMux.Handle("/webdav/", webdav.NewHandler(store, *dataDir, cfg.TrashRetentionDays))
+	}
+
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           apiSrv.Handler(),
+		Handler:           rootMux,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

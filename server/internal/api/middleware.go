@@ -31,6 +31,8 @@ func hashAPIKey(rawKey string) string {
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -99,6 +101,14 @@ func (rl *ipRateLimiter) allow(ip string) bool {
 
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
+
+	if len(rl.entries) > 1024 {
+		for k, times := range rl.entries {
+			if len(times) == 0 || times[len(times)-1].Before(cutoff) {
+				delete(rl.entries, k)
+			}
+		}
+	}
 
 	hist := rl.entries[ip]
 	kept := hist[:0]
