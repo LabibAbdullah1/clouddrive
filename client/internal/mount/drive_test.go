@@ -41,7 +41,8 @@ func TestBuildArgsIncludesCacheLimits(t *testing.T) {
 
 	checks := []string{
 		"https://drive.example.com/webdav",
-		"writes",
+		"full",
+		"3s",
 		"2G",
 		"15m",
 		"CloudDrive",

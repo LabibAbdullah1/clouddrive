@@ -104,15 +104,18 @@ func BuildArgs(opts Options, driveLetter, obscuredPass string) []string {
 		"--webdav-vendor", "other",
 		"--webdav-user", opts.Username,
 		"--webdav-pass", obscuredPass,
-		"--vfs-cache-mode", "writes",
+		"--vfs-cache-mode", "full",
+		"--vfs-write-back", "3s",
 		"--vfs-cache-max-size", cacheMaxSize,
 		"--vfs-cache-max-age", cacheMaxAge,
 		"--vfs-cache-poll-interval", "1m",
 		"--volname", volName,
 		"--dir-cache-time", "30s",
+		"--log-level", "INFO",
 	}
 	if opts.CacheDir != "" {
-		args = append(args, "--cache-dir", opts.CacheDir)
+		logFile := filepath.Join(filepath.Dir(opts.CacheDir), "rclone.log")
+		args = append(args, "--cache-dir", opts.CacheDir, "--log-file", logFile)
 	}
 	return args
 }

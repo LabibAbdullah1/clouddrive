@@ -41,11 +41,14 @@ func NewHandler(store *db.Store, dataDir string, trashRetentionDays int) *Handle
 		trashRetentionDays = 30
 	}
 	blobsDir := filepath.Join(dataDir, "blobs")
+	trashDir := filepath.Join(dataDir, ".trash")
 	_ = os.MkdirAll(blobsDir, 0o755)
+	_ = os.MkdirAll(trashDir, 0o755)
 
 	sfs := &syncedFS{
 		inner:   xwebdav.Dir(blobsDir),
 		blobs:   blobsDir,
+		trash:   trashDir,
 		db:      store,
 		retDays: trashRetentionDays,
 	}
@@ -168,6 +171,7 @@ func (h *Handler) recordFailure(ip string) {
 type syncedFS struct {
 	inner   xwebdav.FileSystem
 	blobs   string
+	trash   string
 	db      *db.Store
 	retDays int
 }
@@ -230,11 +234,17 @@ func (s *syncedFS) RemoveAll(ctx context.Context, name string) error {
 	if rel == "" {
 		return os.ErrPermission
 	}
-	// Soft-delete metadata so REST sync clients receive the delete event and
-	// the blob stays recoverable in Trash for the retention period.
+	// Soft-delete metadata AND move the physical blob out of blobs/ into .trash/
+	// so it disappears cleanly from WebDAV/Explorer while remaining recoverable.
 	if rec, err := s.db.GetActiveFileByPath(ctx, rel); err == nil {
 		if _, err := s.db.SoftDeleteFileTx(ctx, rec.FileID, rec.Version, s.retDays, OriginWebDAV); err != nil {
 			return err
+		}
+		src := filepath.Join(s.blobs, filepath.FromSlash(rel))
+		if _, statErr := os.Stat(src); statErr == nil {
+			_ = os.MkdirAll(s.trash, 0o755)
+			dst := filepath.Join(s.trash, fmt.Sprintf("%s_%s", rec.FileID, filepath.Base(src)))
+			_ = os.Rename(src, dst)
 		}
 		return nil
 	}
@@ -254,13 +264,51 @@ func (s *syncedFS) Rename(ctx context.Context, oldName, newName string) error {
 	if err := s.inner.Rename(ctx, oldWD, newWD); err != nil {
 		return err
 	}
-	if rec, err := s.db.GetActiveFileByPath(ctx, oldRel); err == nil {
-		if _, err := s.db.RenameFileTx(ctx, rec.FileID, newRel, rec.Version, OriginWebDAV); err != nil {
+
+	// Support editor atomic saves (write temp -> MOVE temp -> target):
+	// if destination already exists in metadata, upsert the new content hash
+	// and soft-delete the temp source record instead of failing with HTTP 500.
+	bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	oldRec, oldErr := s.db.GetActiveFileByPath(bgCtx, oldRel)
+	newRec, newErr := s.db.GetActiveFileByPath(bgCtx, newRel)
+
+	if newErr == nil && oldRel != newRel {
+		size, hashHex, hErr := hashBlobFile(filepath.Join(s.blobs, filepath.FromSlash(newRel)))
+		if hErr != nil {
+			return hErr
+		}
+		if _, err := s.db.UpsertFileTx(bgCtx, newRel, size, hashHex, newRec.Version, OriginWebDAV); err != nil {
+			return err
+		}
+		if oldErr == nil {
+			_, _ = s.db.SoftDeleteFileTx(bgCtx, oldRec.FileID, oldRec.Version, s.retDays, OriginWebDAV)
+		}
+		return nil
+	}
+
+	if oldErr == nil {
+		if _, err := s.db.RenameFileTx(bgCtx, oldRec.FileID, newRel, oldRec.Version, OriginWebDAV); err != nil {
 			_ = s.inner.Rename(ctx, newWD, oldWD) // rollback disk move
 			return err
 		}
 	}
 	return nil
+}
+
+func hashBlobFile(fullPath string) (int64, string, error) {
+	f, err := os.Open(fullPath)
+	if err != nil {
+		return 0, "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return 0, "", err
+	}
+	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 type syncedFile struct {
@@ -287,29 +335,37 @@ func (sf *syncedFile) Close() error {
 	}
 
 	fullPath := filepath.Join(sf.blobs, filepath.FromSlash(sf.relPath))
-	f, err := os.Open(fullPath)
-	if err != nil {
+	size, hashHex, err := hashBlobFile(fullPath)
+	if os.IsNotExist(err) {
 		return nil
 	}
-	defer f.Close()
-
-	h := sha256.New()
-	size, err := io.Copy(h, f)
 	if err != nil {
 		return err
 	}
-	hashHex := hex.EncodeToString(h.Sum(nil))
 
-	var baseVer int64
-	if existing, err := sf.db.GetActiveFileByPath(sf.ctx, sf.relPath); err == nil {
-		if existing.SHA256Hash == hashHex && existing.SizeBytes == size {
+	// Use a detached timeout context so client disconnects right after upload
+	// do not abort the metadata commit.
+	bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	for attempt := 0; attempt < 2; attempt++ {
+		var baseVer int64
+		if existing, err := sf.db.GetActiveFileByPath(bgCtx, sf.relPath); err == nil {
+			if existing.SHA256Hash == hashHex && existing.SizeBytes == size {
+				return nil
+			}
+			baseVer = existing.Version
+		} else if !errors.Is(err, db.ErrNotFound) {
+			return err
+		}
+
+		_, err = sf.db.UpsertFileTx(bgCtx, sf.relPath, size, hashHex, baseVer, OriginWebDAV)
+		if err == nil {
 			return nil
 		}
-		baseVer = existing.Version
-	} else if !errors.Is(err, db.ErrNotFound) {
-		return err
+		if !errors.Is(err, db.ErrVersionConflict) {
+			return err
+		}
 	}
-
-	_, err = sf.db.UpsertFileTx(sf.ctx, sf.relPath, size, hashHex, baseVer, OriginWebDAV)
-	return err
+	return nil
 }

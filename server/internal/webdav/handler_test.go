@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -117,5 +118,36 @@ func TestWebDAVSyncedMetadataLifecycle(t *testing.T) {
 	}
 	if !bytes.Contains(pfData, []byte("<D:quota-available-bytes>")) || !bytes.Contains(pfData, []byte("<D:quota-used-bytes>")) {
 		t.Fatalf("expected RFC 4331 quota tags in PROPFIND response: %s", pfData)
+	}
+
+	// 8. Deleted file must return 404 (no ghost file) and live safely in .trash/
+	getDeleted := doDAV(http.MethodGet, "/webdav/renamed.txt", nil, nil)
+	_ = getDeleted.Body.Close()
+	if getDeleted.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for deleted file, got %d", getDeleted.StatusCode)
+	}
+	trashEntries, _ := os.ReadDir(filepath.Join(tmp, ".trash"))
+	if len(trashEntries) == 0 {
+		t.Fatal("expected soft-deleted blob to be preserved inside .trash/")
+	}
+
+	// 9. Atomic save overwrite (PUT target -> PUT tmp -> MOVE tmp -> target) must succeed
+	p1 := doDAV(http.MethodPut, "/webdav/doc.txt", []byte("old content"), nil)
+	_ = p1.Body.Close()
+	p2 := doDAV(http.MethodPut, "/webdav/doc.txt.tmp", []byte("new content"), nil)
+	_ = p2.Body.Close()
+	mvOv := doDAV("MOVE", "/webdav/doc.txt.tmp", nil, map[string]string{
+		"Destination": ts.URL + "/webdav/doc.txt",
+		"Overwrite":   "T",
+	})
+	if mvOv.StatusCode != http.StatusCreated && mvOv.StatusCode != http.StatusNoContent {
+		t.Fatalf("atomic save MOVE overwrite failed: status=%d", mvOv.StatusCode)
+	}
+	_ = mvOv.Body.Close()
+	getNew := doDAV(http.MethodGet, "/webdav/doc.txt", nil, nil)
+	newData, _ := io.ReadAll(getNew.Body)
+	_ = getNew.Body.Close()
+	if string(newData) != "new content" {
+		t.Fatalf("expected overwritten content 'new content', got %q", newData)
 	}
 }
