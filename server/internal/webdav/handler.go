@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,6 +122,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(rec.Code)
 			_, _ = w.Write(body)
 			return
+		}
+	}
+
+	// Behind a reverse proxy (e.g. Apache .htaccess [P] or Nginx without
+	// ProxyPreserveHost), the client's Destination header carries the public
+	// domain while r.Host is 127.0.0.1:8080. golang.org/x/net/webdav responds
+	// with 502 Bad Gateway whenever those hosts differ, so rewrite Destination
+	// to match the request host/path.
+	if r.Method == "MOVE" || r.Method == "COPY" {
+		if dst := r.Header.Get("Destination"); dst != "" {
+			if u, err := url.Parse(dst); err == nil && u.Path != "" {
+				r.Header.Set("Destination", u.EscapedPath())
+			}
 		}
 	}
 

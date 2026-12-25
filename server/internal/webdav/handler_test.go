@@ -150,4 +150,16 @@ func TestWebDAVSyncedMetadataLifecycle(t *testing.T) {
 	if string(newData) != "new content" {
 		t.Fatalf("expected overwritten content 'new content', got %q", newData)
 	}
+
+	// 10. Reverse-proxy MOVE with mismatched public Destination host must NOT return 502
+	px1 := doDAV(http.MethodPut, "/webdav/proxy.tmp", []byte("halo"), nil)
+	_ = px1.Body.Close()
+	pxMove := doDAV("MOVE", "/webdav/proxy.tmp", nil, map[string]string{
+		"Destination": "https://public.example.com/webdav/proxy-final.txt",
+		"Overwrite":   "T",
+	})
+	if pxMove.StatusCode == http.StatusBadGateway || (pxMove.StatusCode != http.StatusCreated && pxMove.StatusCode != http.StatusNoContent) {
+		t.Fatalf("reverse-proxy MOVE failed with status=%d (expected 201/204, not 502)", pxMove.StatusCode)
+	}
+	_ = pxMove.Body.Close()
 }
