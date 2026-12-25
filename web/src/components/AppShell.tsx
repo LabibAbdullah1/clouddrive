@@ -1,0 +1,273 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  IconClose,
+  IconCloud,
+  IconFolder,
+  IconLogout,
+  IconMenu,
+  IconMoon,
+  IconPanelCollapse,
+  IconShare,
+  IconSun,
+  IconTrash,
+} from '../lib/icons';
+import type { NavSection, StorageQuota, ThemeMode } from '../lib/types';
+import { QuotaBar } from './QuotaBar';
+
+const NAV_ITEMS: { id: NavSection; label: string; icon: typeof IconFolder }[] = [
+  { id: 'drive', label: 'File saya', icon: IconFolder },
+  { id: 'shares', label: 'Link bersama', icon: IconShare },
+  { id: 'trash', label: 'Sampah', icon: IconTrash },
+];
+
+export function AppShell({
+  active,
+  onNavigate,
+  quota,
+  quotaLoading,
+  theme,
+  onToggleTheme,
+  onLogout,
+  trashCount,
+  children,
+}: {
+  active: NavSection;
+  onNavigate: (next: NavSection) => void;
+  quota: StorageQuota | null;
+  quotaLoading: boolean;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+  onLogout: () => void;
+  trashCount: number;
+  children: ReactNode;
+}) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setDrawerOpen(false);
+        menuBtnRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawerOpen]);
+
+  const handleSelect = (id: NavSection) => {
+    onNavigate(id);
+    setDrawerOpen(false);
+  };
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--text)] lg:flex-row">
+      {/* Desktop sidebar */}
+      <aside
+        className={`hidden shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] transition-[width] duration-150 lg:flex ${
+          collapsed ? 'w-[72px]' : 'w-[248px]'
+        }`}
+        aria-label="Navigasi utama"
+      >
+        <div className="flex h-16 items-center justify-between border-b border-[var(--border)] px-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-text)]">
+              <IconCloud size={18} />
+            </span>
+            {!collapsed && (
+              <span className="truncate text-[15px] font-semibold tracking-tight">CloudDrive</span>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost px-2"
+            onClick={() => setCollapsed((v) => !v)}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+            title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+          >
+            <IconPanelCollapse size={17} />
+          </button>
+        </div>
+
+        <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Menu CloudDrive">
+          {!collapsed && (
+            <p className="mt-0 mb-1.5 px-2.5 text-xs font-medium text-[var(--text-muted)]">
+              Ruang kerja
+            </p>
+          )}
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const isActive = active === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => handleSelect(id)}
+                aria-current={isActive ? 'page' : undefined}
+                aria-label={collapsed ? label : undefined}
+                title={collapsed ? label : undefined}
+                className={`relative flex min-h-[42px] w-full items-center gap-3 rounded-[var(--radius-sm)] px-3 text-left text-sm transition-colors ${
+                  collapsed ? 'justify-center px-0' : ''
+                } ${
+                  isActive
+                    ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                    : 'font-medium text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]'
+                }`}
+              >
+                <Icon size={18} />
+                {!collapsed && <span className="flex-1 truncate">{label}</span>}
+                {!collapsed && id === 'trash' && trashCount > 0 && (
+                  <span className="rounded bg-[var(--surface)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-muted)] border border-[var(--border)]">
+                    {trashCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="flex flex-col gap-2 border-t border-[var(--border)] p-3">
+          <QuotaBar quota={quota} loading={quotaLoading} collapsed={collapsed} />
+          <div className={`flex gap-1.5 ${collapsed ? 'flex-col' : ''}`}>
+            <button
+              type="button"
+              className={`btn btn-ghost flex-1 text-sm ${collapsed ? 'px-0' : ''}`}
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+              title={theme === 'dark' ? 'Mode terang' : 'Mode gelap'}
+            >
+              {theme === 'dark' ? <IconSun size={17} /> : <IconMoon size={17} />}
+              {!collapsed && <span>{theme === 'dark' ? 'Terang' : 'Gelap'}</span>}
+            </button>
+            <button
+              type="button"
+              className={`btn btn-ghost flex-1 text-sm ${collapsed ? 'px-0' : ''}`}
+              onClick={onLogout}
+              aria-label="Keluar"
+              title="Keluar"
+            >
+              <IconLogout size={17} />
+              {!collapsed && <span>Keluar</span>}
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Mobile & tablet compact header */}
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-3 lg:hidden">
+        <button
+          ref={menuBtnRef}
+          type="button"
+          className="btn btn-ghost gap-2 px-2.5 text-sm font-medium text-[var(--text)]"
+          onClick={() => setDrawerOpen(true)}
+          aria-expanded={drawerOpen}
+          aria-controls="mobile-nav-drawer"
+        >
+          <IconMenu size={19} />
+          <span>Menu</span>
+        </button>
+
+        <div className="flex items-center gap-2">
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-text)]">
+            <IconCloud size={16} />
+          </span>
+          <span className="text-sm font-semibold">CloudDrive</span>
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-ghost tap-target px-2"
+          onClick={onToggleTheme}
+          aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+        >
+          {theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
+        </button>
+      </header>
+
+      {/* Mobile slide-out drawer */}
+      {drawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          id="mobile-nav-drawer"
+          aria-label="Menu navigasi"
+        >
+          <div
+            className="overlay-backdrop fixed inset-0"
+            onClick={() => {
+              setDrawerOpen(false);
+              menuBtnRef.current?.focus();
+            }}
+          />
+          <div className="safe-pb relative z-10 flex h-full w-[min(300px,84vw)] flex-col border-r border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)]">
+            <div className="flex h-14 items-center justify-between border-b border-[var(--border)] px-4">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-text)]">
+                  <IconCloud size={16} />
+                </span>
+                <span className="text-sm font-semibold">CloudDrive</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost tap-target px-2"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  menuBtnRef.current?.focus();
+                }}
+                aria-label="Tutup menu"
+              >
+                <IconClose size={19} />
+              </button>
+            </div>
+
+            <nav className="flex flex-1 flex-col gap-1 p-3">
+              {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+                const isActive = active === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleSelect(id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`flex min-h-[44px] w-full items-center gap-3 rounded-[var(--radius-sm)] px-3 text-left text-sm ${
+                      isActive
+                        ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                        : 'font-medium text-[var(--text)] hover:bg-[var(--surface-subtle)]'
+                    }`}
+                  >
+                    <Icon size={18} />
+                    <span className="flex-1">{label}</span>
+                    {id === 'trash' && trashCount > 0 && (
+                      <span className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-xs text-[var(--text-muted)]">
+                        {trashCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="flex flex-col gap-2.5 border-t border-[var(--border)] p-3">
+              <QuotaBar quota={quota} loading={quotaLoading} />
+              <button
+                type="button"
+                className="btn w-full justify-center"
+                onClick={onLogout}
+              >
+                <IconLogout size={17} />
+                <span>Keluar</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <main className="min-w-0 flex-1 px-3 py-4 sm:px-5 sm:py-5 lg:px-7 lg:py-6">
+        <div className="mx-auto w-full max-w-[1200px]">{children}</div>
+      </main>
+    </div>
+  );
+}

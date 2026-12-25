@@ -1,6 +1,8 @@
 # Binaries & build outputs
 bin/
 dist/
+!server/internal/webui/dist/
+web/node_modules/
 *.exe
 *.out
 *.test

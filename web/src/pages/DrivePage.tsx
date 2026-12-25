@@ -1,0 +1,551 @@
+import { useMemo, useRef, useState } from 'react';
+import {
+  adminDownloadUrl,
+  createFile,
+  createShare,
+  deleteFile,
+  fetchAuthenticatedBlobUrl,
+  fetchAuthenticatedText,
+  fetchDocxPreview,
+  renameFile,
+  saveFileContent,
+  uploadWithProgress,
+} from '../lib/api';
+import { baseName, joinRelPath } from '../lib/format';
+import {
+  IconChevronRight,
+  IconGrid,
+  IconList,
+  IconPlus,
+  IconRefresh,
+  IconSearch,
+  IconUpload,
+} from '../lib/icons';
+import type { DirEntry, FileItem, UploadProgressItem, ViewMode } from '../lib/types';
+import { FileGrid } from '../components/FileGrid';
+import { FileTable } from '../components/FileTable';
+import { ConfirmModal, CreateShareModal, PromptModal } from '../components/Modals';
+import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
+import { UploadBanner } from '../components/UploadBanner';
+import { ViewerModal } from '../components/ViewerModal';
+
+function buildEntries(files: FileItem[], cwd: string, query: string): DirEntry[] {
+  const cleanFiles = files.filter((f) => baseName(f.rel_path) !== '.keep');
+  const q = query.trim().toLowerCase();
+  if (q) {
+    return cleanFiles
+      .filter((f) => f.rel_path.toLowerCase().includes(q))
+      .map((f) => ({ kind: 'file' as const, name: f.rel_path, path: f.rel_path, file: f }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  const prefix = cwd ? `${cwd}/` : '';
+  const folderCounts = new Map<string, number>();
+  const items: DirEntry[] = [];
+
+  for (const f of cleanFiles) {
+    if (prefix && !f.rel_path.startsWith(prefix)) continue;
+    const rest = prefix ? f.rel_path.slice(prefix.length) : f.rel_path;
+    const slash = rest.indexOf('/');
+    if (slash >= 0) {
+      const dir = rest.slice(0, slash);
+      folderCounts.set(dir, (folderCounts.get(dir) || 0) + 1);
+    } else if (rest) {
+      items.push({ kind: 'file', name: rest, path: f.rel_path, file: f });
+    }
+  }
+
+  const folders: DirEntry[] = Array.from(folderCounts.entries())
+    .map(([name, count]) => ({ kind: 'folder' as const, name, path: joinRelPath(cwd, name), count }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  items.sort((a, b) => a.name.localeCompare(b.name));
+  return [...folders, ...items];
+}
+
+export function DrivePage({
+  files,
+  loading,
+  error,
+  viewMode,
+  onChangeViewMode,
+  onRefresh,
+  onCreatedShare,
+}: {
+  files: FileItem[];
+  loading: boolean;
+  error: string;
+  viewMode: ViewMode;
+  onChangeViewMode: (mode: ViewMode) => void;
+  onRefresh: () => Promise<void>;
+  onCreatedShare: () => Promise<void>;
+}) {
+  const [cwd, setCwd] = useState('');
+  const [query, setQuery] = useState('');
+  const [dragActive, setDragActive] = useState(false);
+  const [uploads, setUploads] = useState<UploadProgressItem[]>([]);
+  const [viewing, setViewing] = useState<FileItem | null>(null);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFileOpen, setNewFileOpen] = useState(false);
+  const [renaming, setRenaming] = useState<FileItem | null>(null);
+  const [deleting, setDeleting] = useState<FileItem | null>(null);
+  const [sharing, setSharing] = useState<{ label: string; isFolder: boolean; fileId?: string; folderPath?: string } | null>(null);
+  const [shareUrlResult, setShareUrlResult] = useState('');
+  const [modalBusy, setModalBusy] = useState(false);
+  const [modalError, setModalError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const entries = useMemo(() => buildEntries(files, cwd, query), [files, cwd, query]);
+  const crumbs = cwd ? cwd.split('/') : [];
+
+  const handleUploadFiles = (fileList: FileList | File[]) => {
+    const arr = Array.from(fileList);
+    if (arr.length === 0) return;
+
+    arr.forEach((file) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const fd = new FormData();
+      fd.append('folder', cwd);
+      fd.append('file', file);
+
+      const { promise, abort } = uploadWithProgress('/api/v1/files/upload', fd, {
+        auth: true,
+        onProgress: (loaded, total) => {
+          const percent = total > 0 ? Math.round((loaded / total) * 100) : 0;
+          setUploads((prev) =>
+            prev.map((u) => (u.id === id ? { ...u, loaded, total, percent } : u)),
+          );
+        },
+      });
+
+      setUploads((prev) => [
+        { id, name: file.name, loaded: 0, total: file.size, percent: 0, status: 'uploading', abort },
+        ...prev,
+      ]);
+
+      promise
+        .then(async () => {
+          setUploads((prev) =>
+            prev.map((u) =>
+              u.id === id ? { ...u, status: 'done', percent: 100, abort: undefined } : u,
+            ),
+          );
+          await onRefresh();
+        })
+        .catch((err) => {
+          setUploads((prev) =>
+            prev.map((u) =>
+              u.id === id
+                ? {
+                    ...u,
+                    status: 'error',
+                    error: err instanceof Error ? err.message : 'Upload gagal.',
+                    abort: undefined,
+                  }
+                : u,
+            ),
+          );
+        });
+    });
+  };
+
+  const handleDownload = async (file: FileItem) => {
+    const url = await fetchAuthenticatedBlobUrl(adminDownloadUrl(file.rel_path, false));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = baseName(file.rel_path);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  return (
+    <div
+      onDragOver={(ev) => {
+        ev.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={(ev) => {
+        if (ev.currentTarget === ev.target) setDragActive(false);
+      }}
+      onDrop={(ev) => {
+        ev.preventDefault();
+        setDragActive(false);
+        if (ev.dataTransfer.files?.length) handleUploadFiles(ev.dataTransfer.files);
+      }}
+    >
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="m-0 text-xl font-semibold tracking-tight">File saya</h1>
+          <nav className="mt-1 flex flex-wrap items-center gap-1 text-sm text-[var(--text-muted)]" aria-label="Breadcrumb folder">
+            <button
+              type="button"
+              className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+              onClick={() => {
+                setCwd('');
+                setQuery('');
+              }}
+            >
+              Root
+            </button>
+            {crumbs.map((seg, i) => {
+              const target = crumbs.slice(0, i + 1).join('/');
+              return (
+                <span key={target} className="inline-flex items-center gap-1">
+                  <IconChevronRight size={14} />
+                  <button
+                    type="button"
+                    className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                    onClick={() => {
+                      setCwd(target);
+                      setQuery('');
+                    }}
+                  >
+                    {seg}
+                  </button>
+                </span>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            hidden
+            onChange={(ev) => {
+              if (ev.target.files?.length) handleUploadFiles(ev.target.files);
+              ev.currentTarget.value = '';
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <IconUpload size={16} />
+            <span>Upload</span>
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setModalError('');
+              setNewFolderOpen(true);
+            }}
+          >
+            <IconPlus size={16} />
+            <span>Folder</span>
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setModalError('');
+              setNewFileOpen(true);
+            }}
+          >
+            <IconPlus size={16} />
+            <span>File</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <IconSearch
+            size={16}
+            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]"
+          />
+          <input
+            type="search"
+            className="input pl-9"
+            placeholder="Cari file atau folder..."
+            value={query}
+            onChange={(ev) => setQuery(ev.target.value)}
+            aria-label="Cari file atau folder"
+          />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            className={`btn px-3 ${viewMode === 'list' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : ''}`}
+            onClick={() => onChangeViewMode('list')}
+            aria-pressed={viewMode === 'list'}
+            aria-label="Tampilan daftar"
+          >
+            <IconList size={17} />
+          </button>
+          <button
+            type="button"
+            className={`btn px-3 ${viewMode === 'grid' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : ''}`}
+            onClick={() => onChangeViewMode('grid')}
+            aria-pressed={viewMode === 'grid'}
+            aria-label="Tampilan grid"
+          >
+            <IconGrid size={17} />
+          </button>
+          <button
+            type="button"
+            className="btn px-3"
+            onClick={() => void onRefresh()}
+            aria-label="Muat ulang daftar file"
+            title="Muat ulang"
+          >
+            <IconRefresh size={17} />
+          </button>
+        </div>
+      </div>
+
+      {dragActive && (
+        <div className="mb-4 rounded-[var(--radius-md)] border-2 border-dashed border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-6 text-center text-sm font-medium text-[var(--accent)]">
+          Lepas file di sini untuk mengunggah ke {cwd || 'Root'}
+        </div>
+      )}
+
+      <UploadBanner
+        items={uploads}
+        onDismiss={(id) => setUploads((prev) => prev.filter((u) => u.id !== id))}
+      />
+
+      {loading && <LoadingState message="Memuat daftar file..." />}
+      {!loading && error && <ErrorState message={error} onRetry={() => void onRefresh()} />}
+      {!loading && !error && entries.length === 0 && (
+        <EmptyState
+          title={query ? 'Tidak ada hasil pencarian' : 'Folder ini kosong'}
+          description={
+            query
+              ? `Tidak ditemukan file yang cocok dengan "${query}".`
+              : 'Upload file atau buat folder baru untuk mulai menyimpan data di server.'
+          }
+          action={
+            query ? (
+              <button type="button" className="btn" onClick={() => setQuery('')}>
+                Hapus pencarian
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <IconUpload size={16} />
+                <span>Upload file pertama</span>
+              </button>
+            )
+          }
+        />
+      )}
+
+      {!loading && !error && entries.length > 0 && viewMode === 'list' && (
+        <FileTable
+          entries={entries}
+          canEdit
+          canShare
+          onOpenFolder={(p) => {
+            setCwd(p);
+            setQuery('');
+          }}
+          onOpenFile={setViewing}
+          onDownload={(f) => void handleDownload(f)}
+          onRename={(f) => {
+            setModalError('');
+            setRenaming(f);
+          }}
+          onShareFile={(f) => {
+            setModalError('');
+            setShareUrlResult('');
+            setSharing({ label: f.rel_path, isFolder: false, fileId: f.file_id });
+          }}
+          onShareFolder={(p) => {
+            setModalError('');
+            setShareUrlResult('');
+            setSharing({ label: p, isFolder: true, folderPath: p });
+          }}
+          onDelete={setDeleting}
+        />
+      )}
+
+      {!loading && !error && entries.length > 0 && viewMode === 'grid' && (
+        <FileGrid
+          entries={entries}
+          canEdit
+          canShare
+          onOpenFolder={(p) => {
+            setCwd(p);
+            setQuery('');
+          }}
+          onOpenFile={setViewing}
+          onDownload={(f) => void handleDownload(f)}
+          onRename={(f) => {
+            setModalError('');
+            setRenaming(f);
+          }}
+          onShareFile={(f) => {
+            setModalError('');
+            setShareUrlResult('');
+            setSharing({ label: f.rel_path, isFolder: false, fileId: f.file_id });
+          }}
+          onShareFolder={(p) => {
+            setModalError('');
+            setShareUrlResult('');
+            setSharing({ label: p, isFolder: true, folderPath: p });
+          }}
+          onDelete={setDeleting}
+        />
+      )}
+
+      {viewing && (
+        <ViewerModal
+          file={viewing}
+          canEdit
+          loadBlobUrl={(f) => fetchAuthenticatedBlobUrl(adminDownloadUrl(f.rel_path, true))}
+          loadText={(f) => fetchAuthenticatedText(adminDownloadUrl(f.rel_path, true))}
+          loadDocxText={(f) => fetchDocxPreview(f.file_id)}
+          onSaveText={async (f, content) => {
+            const res = await saveFileContent(f.file_id, content, f.version);
+            setViewing({ ...f, size_bytes: res.size_bytes, version: res.version });
+            await onRefresh();
+          }}
+          onDownload={(f) => void handleDownload(f)}
+          onClose={() => setViewing(null)}
+        />
+      )}
+
+      {newFolderOpen && (
+        <PromptModal
+          title="Buat folder baru"
+          label="Nama folder"
+          placeholder="Contoh: Dokumen 2026"
+          submitLabel="Buat folder"
+          busy={modalBusy}
+          error={modalError}
+          onClose={() => setNewFolderOpen(false)}
+          onSubmit={async (name) => {
+            setModalBusy(true);
+            setModalError('');
+            try {
+              const target = joinRelPath(cwd, `${name.replace(/^\/+|\/+$/g, '')}/.keep`);
+              await createFile(target, '');
+              setNewFolderOpen(false);
+              await onRefresh();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal membuat folder.');
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {newFileOpen && (
+        <PromptModal
+          title="Buat file teks baru"
+          label="Nama file"
+          placeholder="Contoh: catatan.md"
+          submitLabel="Buat file"
+          busy={modalBusy}
+          error={modalError}
+          onClose={() => setNewFileOpen(false)}
+          onSubmit={async (name) => {
+            setModalBusy(true);
+            setModalError('');
+            try {
+              const target = joinRelPath(cwd, name);
+              await createFile(target, '');
+              setNewFileOpen(false);
+              await onRefresh();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal membuat file.');
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {renaming && (
+        <PromptModal
+          title="Ubah nama file"
+          label="Path atau nama baru"
+          initialValue={renaming.rel_path}
+          submitLabel="Simpan nama"
+          busy={modalBusy}
+          error={modalError}
+          onClose={() => setRenaming(null)}
+          onSubmit={async (newPath) => {
+            setModalBusy(true);
+            setModalError('');
+            try {
+              await renameFile(renaming.file_id, newPath, renaming.version);
+              setRenaming(null);
+              await onRefresh();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal mengubah nama.');
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {deleting && (
+        <ConfirmModal
+          title="Pindahkan ke sampah?"
+          message={`File "${baseName(deleting.rel_path)}" akan dipindahkan ke folder Sampah dan masih dapat dipulihkan.`}
+          confirmLabel="Hapus"
+          danger
+          busy={modalBusy}
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => {
+            setModalBusy(true);
+            try {
+              await deleteFile(deleting.file_id, deleting.version);
+              setDeleting(null);
+              await onRefresh();
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {sharing && (
+        <CreateShareModal
+          targetLabel={sharing.label}
+          isFolder={sharing.isFolder}
+          busy={modalBusy}
+          error={modalError}
+          createdUrl={shareUrlResult}
+          onClose={() => {
+            setSharing(null);
+            setShareUrlResult('');
+          }}
+          onSubmit={async (opts) => {
+            setModalBusy(true);
+            setModalError('');
+            try {
+              const res = await createShare({
+                file_id: sharing.fileId,
+                folder_path: sharing.folderPath,
+                permission: opts.permission,
+                allow_upload: opts.allowUpload,
+                password: opts.password || undefined,
+                expires_in_hours: opts.expiresInHours,
+              });
+              setShareUrlResult(res.share_path);
+              await onCreatedShare();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal membuat link berbagi.');
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}

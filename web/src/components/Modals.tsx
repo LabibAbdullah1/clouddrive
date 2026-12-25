@@ -1,0 +1,396 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { IconClose, IconCopy } from '../lib/icons';
+import type { ShareLinkItem } from '../lib/types';
+
+export function ModalFrame({
+  title,
+  onClose,
+  wide,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  wide?: boolean;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div className="overlay-backdrop fixed inset-0" onClick={onClose} />
+      <div
+        className={`safe-pb relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)] sm:rounded-[var(--radius-lg)] ${
+          wide ? 'sm:max-w-4xl' : 'sm:max-w-md'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3 sm:px-5">
+          <h2 className="m-0 truncate text-base font-semibold text-[var(--text)]">{title}</h2>
+          <button
+            type="button"
+            className="btn btn-ghost tap-target px-2"
+            onClick={onClose}
+            aria-label="Tutup dialog"
+          >
+            <IconClose size={18} />
+          </button>
+        </div>
+        <div className="overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function ConfirmModal({
+  title,
+  message,
+  confirmLabel = 'Konfirmasi',
+  danger = false,
+  busy = false,
+  onConfirm,
+  onClose,
+}: {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <ModalFrame title={title} onClose={onClose}>
+      <p className="m-0 text-sm text-[var(--text-muted)]">{message}</p>
+      <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" className="btn" onClick={onClose} disabled={busy}>
+          Batal
+        </button>
+        <button
+          type="button"
+          className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
+          onClick={onConfirm}
+          disabled={busy}
+        >
+          {busy ? 'Memproses...' : confirmLabel}
+        </button>
+      </div>
+    </ModalFrame>
+  );
+}
+
+export function PromptModal({
+  title,
+  label,
+  initialValue = '',
+  placeholder,
+  submitLabel = 'Simpan',
+  busy = false,
+  error,
+  onSubmit,
+  onClose,
+}: {
+  title: string;
+  label: string;
+  initialValue?: string;
+  placeholder?: string;
+  submitLabel?: string;
+  busy?: boolean;
+  error?: string;
+  onSubmit: (value: string) => void;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState(initialValue);
+
+  return (
+    <ModalFrame title={title} onClose={onClose}>
+      <form
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          const trimmed = value.trim();
+          if (!trimmed) return;
+          onSubmit(trimmed);
+        }}
+      >
+        <label htmlFor="prompt-input" className="mb-1.5 block text-sm font-medium text-[var(--text)]">
+          {label}
+        </label>
+        <input
+          id="prompt-input"
+          className="input"
+          value={value}
+          onChange={(ev) => setValue(ev.target.value)}
+          placeholder={placeholder}
+          autoFocus
+        />
+        {error && <p className="mt-2 mb-0 text-xs text-[var(--danger)]">{error}</p>}
+        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            Batal
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !value.trim()}>
+            {busy ? 'Menyimpan...' : submitLabel}
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}
+
+export function CreateShareModal({
+  targetLabel,
+  isFolder,
+  busy,
+  error,
+  createdUrl,
+  onSubmit,
+  onClose,
+}: {
+  targetLabel: string;
+  isFolder: boolean;
+  busy: boolean;
+  error?: string;
+  createdUrl?: string;
+  onSubmit: (opts: {
+    permission: 'viewer' | 'editor';
+    allowUpload: boolean;
+    password: string;
+    expiresInHours: number;
+  }) => void;
+  onClose: () => void;
+}) {
+  const [permission, setPermission] = useState<'viewer' | 'editor'>('viewer');
+  const [allowUpload, setAllowUpload] = useState(false);
+  const [password, setPassword] = useState('');
+  const [expiresInHours, setExpiresInHours] = useState(24);
+  const [copied, setCopied] = useState(false);
+
+  if (createdUrl) {
+    const fullUrl = new URL(createdUrl, window.location.origin).toString();
+    return (
+      <ModalFrame title="Link berbagi siap digunakan" onClose={onClose}>
+        <p className="mt-0 mb-2 text-sm text-[var(--text-muted)]">
+          Salin link bertanda tangan untuk <strong className="text-[var(--text)]">{targetLabel}</strong>:
+        </p>
+        <input
+          readOnly
+          value={fullUrl}
+          className="input mono text-xs"
+          aria-label="URL link berbagi"
+          onFocus={(ev) => ev.currentTarget.select()}
+        />
+        <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button type="button" className="btn" onClick={onClose}>
+            Tutup
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={async () => {
+              await navigator.clipboard.writeText(fullUrl).catch(() => {});
+              setCopied(true);
+            }}
+          >
+            <IconCopy size={16} />
+            <span>{copied ? 'Disalin' : 'Salin link'}</span>
+          </button>
+        </div>
+      </ModalFrame>
+    );
+  }
+
+  return (
+    <ModalFrame title={`Bagikan ${isFolder ? 'folder' : 'file'}`} onClose={onClose}>
+      <p className="mt-0 mb-4 text-sm text-[var(--text-muted)]">
+        Target: <strong className="break-all text-[var(--text)]">{targetLabel}</strong>
+      </p>
+      <form
+        className="flex flex-col gap-3.5"
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          onSubmit({
+            permission,
+            allowUpload: isFolder && (allowUpload || permission === 'editor'),
+            password,
+            expiresInHours,
+          });
+        }}
+      >
+        <div>
+          <label htmlFor="share-perm" className="mb-1.5 block text-sm font-medium">
+            Hak akses penerima
+          </label>
+          <select
+            id="share-perm"
+            className="input"
+            value={permission}
+            onChange={(ev) => setPermission(ev.target.value as 'viewer' | 'editor')}
+          >
+            <option value="viewer">Lihat saja (Viewer)</option>
+            <option value="editor">Editor (buat, edit, upload, hapus)</option>
+          </select>
+        </div>
+
+        {isFolder && permission === 'viewer' && (
+          <label className="flex min-h-[44px] items-center gap-2.5 text-sm">
+            <input
+              type="checkbox"
+              className="h-4 w-4"
+              checked={allowUpload}
+              onChange={(ev) => setAllowUpload(ev.target.checked)}
+            />
+            <span>Izinkan penerima mengunggah file (tanpa edit/hapus)</span>
+          </label>
+        )}
+
+        <div>
+          <label htmlFor="share-exp" className="mb-1.5 block text-sm font-medium">
+            Masa berlaku
+          </label>
+          <select
+            id="share-exp"
+            className="input"
+            value={expiresInHours}
+            onChange={(ev) => setExpiresInHours(Number(ev.target.value))}
+          >
+            <option value={1}>1 jam</option>
+            <option value={24}>24 jam</option>
+            <option value={168}>7 hari</option>
+            <option value={720}>30 hari</option>
+            <option value={0}>Tanpa batas waktu</option>
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="share-pw" className="mb-1.5 block text-sm font-medium">
+            Password opsional
+          </label>
+          <input
+            id="share-pw"
+            type="password"
+            className="input"
+            placeholder="Kosongkan jika tanpa password"
+            value={password}
+            onChange={(ev) => setPassword(ev.target.value)}
+          />
+        </div>
+
+        {error && <p className="m-0 text-xs text-[var(--danger)]">{error}</p>}
+
+        <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            Batal
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Membuat...' : 'Buat link'}
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}
+
+export function ManageShareModal({
+  share,
+  busy,
+  error,
+  onSave,
+  onClose,
+}: {
+  share: ShareLinkItem;
+  busy: boolean;
+  error?: string;
+  onSave: (payload: {
+    permission: 'viewer' | 'editor';
+    password?: string;
+    remove_password?: boolean;
+  }) => void;
+  onClose: () => void;
+}) {
+  const [permission, setPermission] = useState<'viewer' | 'editor'>(share.permission);
+  const [newPassword, setNewPassword] = useState('');
+  const [removePassword, setRemovePassword] = useState(false);
+
+  return (
+    <ModalFrame title="Kelola link berbagi" onClose={onClose}>
+      <form
+        className="flex flex-col gap-3.5"
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          onSave({
+            permission,
+            password: removePassword ? undefined : newPassword || undefined,
+            remove_password: removePassword,
+          });
+        }}
+      >
+        <p className="m-0 text-xs text-[var(--text-muted)]">
+          Perubahan hak akses atau password langsung berlaku tanpa mengubah URL. Sesi lama yang
+          sudah unlock akan diminta memasukkan password baru.
+        </p>
+
+        <div>
+          <label htmlFor="manage-perm" className="mb-1.5 block text-sm font-medium">
+            Hak akses
+          </label>
+          <select
+            id="manage-perm"
+            className="input"
+            value={permission}
+            onChange={(ev) => setPermission(ev.target.value as 'viewer' | 'editor')}
+          >
+            <option value="viewer">Lihat saja (Viewer)</option>
+            <option value="editor">Editor</option>
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="manage-pw" className="mb-1.5 block text-sm font-medium">
+            {share.has_password ? 'Ganti password' : 'Tambah password'}
+          </label>
+          <input
+            id="manage-pw"
+            type="password"
+            className="input"
+            disabled={removePassword}
+            placeholder="Kosongkan jika tidak diubah"
+            value={newPassword}
+            onChange={(ev) => setNewPassword(ev.target.value)}
+          />
+        </div>
+
+        {share.has_password && (
+          <label className="flex min-h-[44px] items-center gap-2.5 text-sm">
+            <input
+              type="checkbox"
+              className="h-4 w-4"
+              checked={removePassword}
+              onChange={(ev) => setRemovePassword(ev.target.checked)}
+            />
+            <span>Hapus proteksi password</span>
+          </label>
+        )}
+
+        {error && <p className="m-0 text-xs text-[var(--danger)]">{error}</p>}
+
+        <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            Batal
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Menyimpan...' : 'Simpan perubahan'}
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}

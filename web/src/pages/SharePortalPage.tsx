@@ -1,0 +1,492 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  fetchShareData,
+  shareCreateFile,
+  shareDeleteFile,
+  shareFetchDocxPreview,
+  shareRenameFile,
+  shareSaveContent,
+  shareUrl,
+  uploadWithProgress,
+} from '../lib/api';
+import { baseName, joinRelPath } from '../lib/format';
+import {
+  IconChevronRight,
+  IconCloud,
+  IconDownload,
+  IconGrid,
+  IconList,
+  IconMoon,
+  IconPlus,
+  IconSun,
+  IconUpload,
+} from '../lib/icons';
+import type {
+  DirEntry,
+  FileItem,
+  ShareBootstrap,
+  ThemeMode,
+  UploadProgressItem,
+  ViewMode,
+} from '../lib/types';
+import { FileGrid } from '../components/FileGrid';
+import { FileTable } from '../components/FileTable';
+import { ConfirmModal, PromptModal } from '../components/Modals';
+import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
+import { UploadBanner } from '../components/UploadBanner';
+import { ViewerModal } from '../components/ViewerModal';
+
+function buildShareEntries(files: FileItem[], cwd: string): DirEntry[] {
+  const clean = files.filter((f) => baseName(f.rel_path) !== '.keep');
+  const prefix = cwd ? `${cwd}/` : '';
+  const folderCounts = new Map<string, number>();
+  const items: DirEntry[] = [];
+
+  for (const f of clean) {
+    if (prefix && !f.rel_path.startsWith(prefix)) continue;
+    const rest = prefix ? f.rel_path.slice(prefix.length) : f.rel_path;
+    const slash = rest.indexOf('/');
+    if (slash >= 0) {
+      const dir = rest.slice(0, slash);
+      folderCounts.set(dir, (folderCounts.get(dir) || 0) + 1);
+    } else if (rest) {
+      items.push({ kind: 'file', name: rest, path: f.rel_path, file: f });
+    }
+  }
+
+  const folders: DirEntry[] = Array.from(folderCounts.entries())
+    .map(([name, count]) => ({ kind: 'folder' as const, name, path: joinRelPath(cwd, name), count }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  items.sort((a, b) => a.name.localeCompare(b.name));
+  return [...folders, ...items];
+}
+
+export function SharePortalPage({
+  cfg,
+  theme,
+  onToggleTheme,
+}: {
+  cfg: ShareBootstrap;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+}) {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [isFolder, setIsFolder] = useState(cfg.isFolder);
+  const [permission, setPermission] = useState<'viewer' | 'editor'>(cfg.permission);
+  const [folderName, setFolderName] = useState(cfg.name);
+  const [singleFile, setSingleFile] = useState<FileItem | null>(null);
+  const [files, setFiles] = useState<FileItem[]>([]);
+  const [cwd, setCwd] = useState('');
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [uploads, setUploads] = useState<UploadProgressItem[]>([]);
+  const [viewing, setViewing] = useState<FileItem | null>(null);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFileOpen, setNewFileOpen] = useState(false);
+  const [renaming, setRenaming] = useState<FileItem | null>(null);
+  const [deleting, setDeleting] = useState<FileItem | null>(null);
+  const [modalBusy, setModalBusy] = useState(false);
+  const [modalError, setModalError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const canEdit = permission === 'editor';
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await fetchShareData(cfg);
+      setIsFolder(data.is_folder);
+      setPermission(data.permission);
+      if (data.is_folder) {
+        setFolderName(data.name || cfg.name);
+        setFiles(Array.isArray(data.files) ? data.files : []);
+      } else if (data.file) {
+        setSingleFile(data.file);
+        setViewing(data.file);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat data berbagi.');
+    } finally {
+      setLoading(false);
+    }
+  }, [cfg]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const entries = useMemo(() => buildShareEntries(files, cwd), [files, cwd]);
+  const crumbs = cwd ? cwd.split('/') : [];
+
+  const downloadFile = (file?: FileItem) => {
+    const href = isFolder && file
+      ? shareUrl(cfg, '/download', { file_id: file.file_id })
+      : shareUrl(cfg, '/download');
+    window.location.href = href;
+  };
+
+  const handleUpload = (fileList: FileList | File[]) => {
+    Array.from(fileList).forEach((file) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const fd = new FormData();
+      fd.append('sub', cwd);
+      fd.append('file', file);
+      const { promise, abort } = uploadWithProgress(shareUrl(cfg, '/upload'), fd, {
+        auth: false,
+        onProgress: (loaded, total) => {
+          const percent = total > 0 ? Math.round((loaded / total) * 100) : 0;
+          setUploads((prev) =>
+            prev.map((u) => (u.id === id ? { ...u, loaded, total, percent } : u)),
+          );
+        },
+      });
+      setUploads((prev) => [
+        { id, name: file.name, loaded: 0, total: file.size, percent: 0, status: 'uploading', abort },
+        ...prev,
+      ]);
+      promise
+        .then(async () => {
+          setUploads((prev) =>
+            prev.map((u) =>
+              u.id === id ? { ...u, status: 'done', percent: 100, abort: undefined } : u,
+            ),
+          );
+          await load();
+        })
+        .catch((err) => {
+          setUploads((prev) =>
+            prev.map((u) =>
+              u.id === id
+                ? {
+                    ...u,
+                    status: 'error',
+                    error: err instanceof Error ? err.message : 'Upload gagal.',
+                    abort: undefined,
+                  }
+                : u,
+            ),
+          );
+        });
+    });
+  };
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--text)]">
+      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
+        <div className="mx-auto flex h-14 max-w-[1100px] items-center justify-between gap-3 px-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-text)]">
+              <IconCloud size={18} />
+            </span>
+            <span className="truncate text-sm font-semibold">CloudDrive Share</span>
+            <span className="hidden rounded border border-[var(--border)] bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-medium text-[var(--accent)] sm:inline-flex">
+              {canEdit ? 'Editor' : 'Viewer'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost tap-target px-2"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+          >
+            {theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-[1100px] flex-1 px-3 py-5 sm:px-5">
+        {loading && <LoadingState message="Memuat konten bersama..." />}
+        {!loading && error && <ErrorState message={error} onRetry={() => void load()} />}
+
+        {!loading && !error && !isFolder && singleFile && (
+          <div className="surface-card mx-auto max-w-xl p-6 text-center">
+            <h1 className="m-0 break-words text-lg font-semibold">{baseName(singleFile.rel_path)}</h1>
+            <p className="mt-1 mb-5 text-sm text-[var(--text-muted)]">
+              File bersama · Akses {canEdit ? 'Editor' : 'Lihat saja'}
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button type="button" className="btn btn-primary" onClick={() => setViewing(singleFile)}>
+                Buka preview
+              </button>
+              <button type="button" className="btn" onClick={() => downloadFile(singleFile)}>
+                <IconDownload size={16} />
+                <span>Download</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!loading && !error && isFolder && (
+          <>
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h1 className="m-0 break-words text-xl font-semibold tracking-tight">{folderName}</h1>
+                <nav className="mt-1 flex flex-wrap items-center gap-1 text-sm text-[var(--text-muted)]" aria-label="Breadcrumb folder bersama">
+                  <button
+                    type="button"
+                    className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                    onClick={() => setCwd('')}
+                  >
+                    {folderName}
+                  </button>
+                  {crumbs.map((seg, i) => {
+                    const target = crumbs.slice(0, i + 1).join('/');
+                    return (
+                      <span key={target} className="inline-flex items-center gap-1">
+                        <IconChevronRight size={14} />
+                        <button
+                          type="button"
+                          className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                          onClick={() => setCwd(target)}
+                        >
+                          {seg}
+                        </button>
+                      </span>
+                    );
+                  })}
+                </nav>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={shareUrl(cfg, '/zip', cwd ? { sub: cwd } : undefined)}
+                  className="btn no-underline"
+                >
+                  <IconDownload size={16} />
+                  <span>Download ZIP</span>
+                </a>
+                {canEdit && (
+                  <>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      hidden
+                      onChange={(ev) => {
+                        if (ev.target.files?.length) handleUpload(ev.target.files);
+                        ev.currentTarget.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <IconUpload size={16} />
+                      <span>Upload</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setModalError('');
+                        setNewFolderOpen(true);
+                      }}
+                    >
+                      <IconPlus size={16} />
+                      <span>Folder</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setModalError('');
+                        setNewFileOpen(true);
+                      }}
+                    >
+                      <IconPlus size={16} />
+                      <span>File</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className={`btn px-3 ${viewMode === 'list' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : ''}`}
+                  onClick={() => setViewMode('list')}
+                  aria-label="Tampilan daftar"
+                >
+                  <IconList size={17} />
+                </button>
+                <button
+                  type="button"
+                  className={`btn px-3 ${viewMode === 'grid' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : ''}`}
+                  onClick={() => setViewMode('grid')}
+                  aria-label="Tampilan grid"
+                >
+                  <IconGrid size={17} />
+                </button>
+              </div>
+            </div>
+
+            <UploadBanner
+              items={uploads}
+              onDismiss={(id) => setUploads((prev) => prev.filter((u) => u.id !== id))}
+            />
+
+            {entries.length === 0 ? (
+              <EmptyState
+                title="Folder ini kosong"
+                description={
+                  canEdit
+                    ? 'Upload file atau buat folder baru di link bersama ini.'
+                    : 'Belum ada file di dalam folder yang dibagikan.'
+                }
+              />
+            ) : viewMode === 'list' ? (
+              <FileTable
+                entries={entries}
+                canEdit={canEdit}
+                canShare={false}
+                onOpenFolder={setCwd}
+                onOpenFile={setViewing}
+                onDownload={downloadFile}
+                onRename={canEdit ? (f) => { setModalError(''); setRenaming(f); } : undefined}
+                onDelete={canEdit ? setDeleting : undefined}
+              />
+            ) : (
+              <FileGrid
+                entries={entries}
+                canEdit={canEdit}
+                canShare={false}
+                onOpenFolder={setCwd}
+                onOpenFile={setViewing}
+                onDownload={downloadFile}
+                onRename={canEdit ? (f) => { setModalError(''); setRenaming(f); } : undefined}
+                onDelete={canEdit ? setDeleting : undefined}
+              />
+            )}
+          </>
+        )}
+      </main>
+
+      {viewing && (
+        <ViewerModal
+          file={viewing}
+          canEdit={canEdit}
+          loadBlobUrl={async (f) =>
+            isFolder
+              ? shareUrl(cfg, '/download', { file_id: f.file_id, inline: '1' })
+              : shareUrl(cfg, '/download', { inline: '1' })
+          }
+          loadText={async (f) => {
+            const res = await fetch(
+              isFolder
+                ? shareUrl(cfg, '/download', { file_id: f.file_id, inline: '1' })
+                : shareUrl(cfg, '/download', { inline: '1' }),
+            );
+            if (!res.ok) throw new Error('Gagal membuka isi file.');
+            return res.text();
+          }}
+          loadDocxText={(f) => shareFetchDocxPreview(cfg, isFolder ? f.file_id : undefined)}
+          onSaveText={
+            canEdit
+              ? async (f, content) => {
+                  const res = await shareSaveContent(cfg, f.file_id, content, f.version);
+                  setViewing({ ...f, size_bytes: res.size_bytes, version: res.version });
+                  await load();
+                }
+              : undefined
+          }
+          onDownload={downloadFile}
+          onClose={() => setViewing(null)}
+        />
+      )}
+
+      {newFolderOpen && (
+        <PromptModal
+          title="Buat folder baru"
+          label="Nama folder"
+          submitLabel="Buat folder"
+          busy={modalBusy}
+          error={modalError}
+          onClose={() => setNewFolderOpen(false)}
+          onSubmit={async (name) => {
+            setModalBusy(true);
+            setModalError('');
+            try {
+              await shareCreateFile(cfg, joinRelPath(cwd, `${name}/.keep`), '');
+              setNewFolderOpen(false);
+              await load();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal membuat folder.');
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {newFileOpen && (
+        <PromptModal
+          title="Buat file teks baru"
+          label="Nama file"
+          submitLabel="Buat file"
+          busy={modalBusy}
+          error={modalError}
+          onClose={() => setNewFileOpen(false)}
+          onSubmit={async (name) => {
+            setModalBusy(true);
+            setModalError('');
+            try {
+              await shareCreateFile(cfg, joinRelPath(cwd, name), '');
+              setNewFileOpen(false);
+              await load();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal membuat file.');
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {renaming && (
+        <PromptModal
+          title="Ubah nama file"
+          label="Nama baru"
+          initialValue={renaming.rel_path}
+          submitLabel="Simpan nama"
+          busy={modalBusy}
+          error={modalError}
+          onClose={() => setRenaming(null)}
+          onSubmit={async (newPath) => {
+            setModalBusy(true);
+            setModalError('');
+            try {
+              await shareRenameFile(cfg, renaming.file_id, newPath, renaming.version);
+              setRenaming(null);
+              await load();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal mengubah nama.');
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {deleting && (
+        <ConfirmModal
+          title="Hapus file?"
+          message={`File "${baseName(deleting.rel_path)}" akan dipindahkan ke sampah.`}
+          confirmLabel="Hapus"
+          danger
+          busy={modalBusy}
+          onClose={() => setDeleting(null)}
+          onConfirm={async () => {
+            setModalBusy(true);
+            try {
+              await shareDeleteFile(cfg, deleting.file_id);
+              setDeleting(null);
+              await load();
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-package api
+﻿package api
 
 import (
 	"archive/zip"
@@ -11,11 +11,11 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"strings"
 
 	"clouddrive/server/internal/db"
+	"clouddrive/server/internal/webui"
 	"clouddrive/shared/pathsanitize"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -91,7 +91,7 @@ func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = fmt.Fprintf(w, `<!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>%s — CloudDrive</title>
+<title>%s - CloudDrive</title>
 <style>
   *{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#f4f5f7;color:#111827;padding:18px}
   .card{width:100%%;max-width:400px;background:#fff;border:1px solid #dfe3e8;border-radius:10px;padding:24px;text-align:center}
@@ -100,11 +100,11 @@ func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
   .btn{display:inline-flex;align-items:center;justify-content:center;width:100%%;min-height:44px;border:0;border-radius:6px;background:#0f52ba;color:#fff;font-weight:600;font-size:14px;cursor:pointer}
   .btn:hover{background:#0a3d8f}.brand{font-size:12px;color:#7b8794;margin-top:16px}
 </style></head>
-<body><div class="card"><h1>%s</h1><div class="meta">%s · Dilindungi password</div>
+<body><div class="card"><h1>%s</h1><div class="meta">%s Â· Dilindungi password</div>
 <form method="POST" action="/s/%s/unlock?%s">
   <input type="password" name="password" placeholder="Masukkan password link" required autofocus>
   <button class="btn" type="submit">Buka</button>
-</form><div class="brand">Signed link · CloudDrive</div></div></body></html>`,
+</form><div class="brand">Signed link Â· CloudDrive</div></div></body></html>`,
 			title, title, kind, html.EscapeString(token), html.EscapeString(qs))
 		return
 	}
@@ -116,17 +116,26 @@ func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, sharePortalHTML,
-		html.EscapeString(filepath.Base(sh.RelPath)),
-		token,
-		qs,
-		sh.IsFolder,
-		sh.Permission,
-		filepath.Base(sh.RelPath),
-		sh.FileID,
-		sh.RelPath,
-		sh.SizeBytes,
-	)
+	w.Header().Set("Cache-Control", "no-cache")
+	boot := map[string]any{
+		"token":      token,
+		"query":      qs,
+		"isFolder":   sh.IsFolder,
+		"permission": sh.Permission,
+		"name":       filepath.Base(sh.RelPath),
+		"fileId":     sh.FileID,
+		"relPath":    sh.RelPath,
+		"sizeBytes":  sh.SizeBytes,
+	}
+	rawBoot, err := json.Marshal(boot)
+	if err != nil {
+		http.Error(w, "Gagal menyiapkan halaman berbagi.", http.StatusInternalServerError)
+		return
+	}
+	safeJSON := strings.ReplaceAll(string(rawBoot), "<", `\u003c`)
+	inject := fmt.Sprintf("<script>window.__CLOUDDRIVE_SHARE__=%s;</script><title>%s - CloudDrive</title>", safeJSON, html.EscapeString(filepath.Base(sh.RelPath)))
+	doc := strings.Replace(string(webui.IndexHTML()), "<title>CloudDrive</title>", inject, 1)
+	_, _ = io.WriteString(w, doc)
 }
 
 func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
@@ -195,7 +204,7 @@ func (s *Server) handleShareData(w http.ResponseWriter, r *http.Request) {
 	}
 	files := make([]item, 0)
 	for _, f := range all {
-		if !strings.HasPrefix(f.RelPath, rootPrefix) || isSystemSecretPath(f.RelPath) {
+		if !strings.HasPrefix(f.RelPath, rootPrefix) || isSystemSecretPath(f.RelPath) || filepath.Base(f.RelPath) == ".keep" {
 			continue
 		}
 		rel := strings.TrimPrefix(f.RelPath, rootPrefix)
@@ -619,203 +628,4 @@ func (s *Server) serveSharedBlobMode(w http.ResponseWriter, r *http.Request, sha
 	http.ServeContent(w, r, fileName, info.ModTime(), f)
 }
 
-func _() {
-	_ = url.QueryEscape
-}
 
-const sharePortalHTML = `<!doctype html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>%s — CloudDrive</title>
-<link rel="stylesheet" href="/static/styles.css">
-<style>
-  .share-header{background:var(--surface);border-bottom:1px solid var(--border);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;position:sticky;top:0;z-index:30}
-  .share-brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
-  .share-main{max-width:1040px;margin:0 auto;padding:18px 16px calc(32px + env(safe-area-inset-bottom))}
-  @media(max-width:640px){.share-main{padding:12px 12px calc(32px + env(safe-area-inset-bottom))}.share-main .btn{min-height:44px}.share-main .topbar .btn{flex:1 1 auto}}
-</style></head>
-<body>
-<header class="share-header">
-  <div class="share-brand">
-    <span class="mark" style="width:26px;height:26px" aria-hidden="true">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6.5 19h11a4.5 4.5 0 0 0 .9-8.9A5.5 5.5 0 0 0 7.7 8.5 4 4 0 0 0 6.5 19Z"/></svg>
-    </span>
-    <span>CloudDrive Share</span>
-  </div>
-  <span class="badge-perm" id="perm-badge"></span>
-</header>
-<main class="share-main">
-  <div class="topbar">
-    <nav class="breadcrumbs" id="crumbs" aria-label="Lokasi folder"></nav>
-    <div class="toolbar" id="top-actions"></div>
-  </div>
-  <div id="content"></div>
-</main>
-<div id="modal-bg" class="modal-backdrop hidden" role="dialog" aria-modal="true"><div class="modal" id="modal-box"><div class="modal-head"><h2 id="modal-title"></h2><div class="row-actions" id="modal-actions"></div></div><div id="modal-body"></div></div></div>
-<div id="toast" class="hidden" role="status" aria-live="polite"></div>
-<input id="up-input" type="file" multiple class="hidden">
-<script src="/static/icons.js"></script>
-<script>
-const CFG={token:%q,qs:%q,isFolder:%t,perm:%q,name:%q,fileId:%q,relPath:%q,sizeBytes:%d};
-const base='/s/'+CFG.token;
-const state={files:[],cwd:'',viewer:null};
-const $=id=>document.getElementById(id);
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmtB=b=>{if(!b||b<1024)return (b||0)+' B';const u=['KB','MB','GB','TB'];let i=-1;do{b/=1024;i++}while(b>=1024&&i<3);return b.toFixed(1)+' '+u[i]};
-function fileExt(p){const b=String(p||'').split('/').pop();if(b.startsWith('.')&&b.indexOf('.',1)===-1)return b.slice(1).toLowerCase();const d=b.lastIndexOf('.');return d>=0?b.slice(d+1).toLowerCase():''}
-const imgE=new Set(['png','jpg','jpeg','gif','webp','bmp','ico']),vidE=new Set(['mp4','webm','mov']),audE=new Set(['mp3','wav','ogg','m4a']);
-const txtE=new Set(['txt','md','json','yaml','yml','env','csv','html','htm','css','js','ts','go','py','php','sql','log','xml','ini','conf','sh','ps1','bat','gitignore','htaccess']);
-let tt;function toast(m){$('toast').textContent=m;$('toast').classList.remove('hidden');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.add('hidden'),2600)}
-function qUrl(p,extra=''){return base+p+'?'+CFG.qs+(extra?'&'+extra:'')}
-const isEd=CFG.perm==='editor';
-$('perm-badge').textContent=isEd?'Editor':'Lihat saja';
-if(isEd)$('perm-badge').classList.add('editor');
-
-function closeModal(){$('modal-bg').classList.add('hidden');$('modal-body').innerHTML='';$('modal-actions').innerHTML='';state.viewer=null}
-$('modal-bg').onclick=e=>{if(e.target===$('modal-bg'))closeModal()};
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&state.viewer&&$('save-btn')){e.preventDefault();$('save-btn').click()}});
-
-async function load(){
-  const res=await fetch(qUrl('/data'));
-  if(!res.ok){$('content').innerHTML='<div class="panel"><div class="state-box"><strong>Gagal memuat data</strong>Silakan periksa tautan atau muat ulang halaman.</div></div>';return}
-  const d=await res.json();
-  if(!d.is_folder){renderSingleFile(d.file);return}
-  state.files=d.files||[];
-  renderFolder();
-}
-
-function renderSingleFile(f){
-  $('crumbs').textContent=f.name;
-  $('top-actions').innerHTML='<a class="btn btn-primary" href="'+qUrl('/download')+'">'+ICONS.download+'<span>Download ('+fmtB(f.size_bytes)+')</span></a>';
-  renderPreviewInto($('content'),f,false);
-}
-
-function renderFolder(){
-  let bc='<button class="crumb-btn" data-p="" type="button">'+esc(CFG.name)+'</button>';
-  if(state.cwd){let a='';for(const pt of state.cwd.split('/')){a=a?a+'/'+pt:pt;bc+='<span class="crumb-sep">/</span><button class="crumb-btn" data-p="'+esc(a)+'" type="button">'+esc(pt)+'</button>'}}
-  $('crumbs').innerHTML=bc;
-  $('crumbs').querySelectorAll('button').forEach(b=>b.onclick=()=>{state.cwd=b.dataset.p;renderFolder()});
-  let act='<a class="btn" href="'+qUrl('/zip',state.cwd?'sub='+encodeURIComponent(state.cwd):'')+'">'+ICONS.download+'<span>Unduh .zip</span></a>';
-  if(isEd){act='<button class="btn" id="new-btn" type="button">'+ICONS.plus+'<span>Baru</span></button><button class="btn btn-primary" id="up-btn" type="button">'+ICONS.upload+'<span>Upload</span></button>'+act}
-  $('top-actions').innerHTML=act;
-  if($('up-btn'))$('up-btn').onclick=()=>$('up-input').click();
-  if($('new-btn'))$('new-btn').onclick=openNewModal;
-
-  const prefix=state.cwd?state.cwd+'/':'',folders=new Set(),here=[];
-  for(const f of state.files){
-    if(!f.rel_path.startsWith(prefix))continue;
-    const rest=f.rel_path.slice(prefix.length),sl=rest.indexOf('/');
-    if(sl>=0)folders.add(rest.slice(0,sl));else if(rest!=='.keep')here.push(f);
-  }
-  const rows=[];
-  for(const n of [...folders].sort()){
-    const nx=prefix+n;
-    rows.push('<tr><td><div class="name-cell">'+ICONS.folder+'<button class="item-link" data-f="'+esc(nx)+'" type="button">'+esc(n)+'</button></div></td><td class="size-cell">Folder</td><td class="actions-cell"><div class="row-actions"><button class="btn btn-sm" data-f="'+esc(nx)+'" type="button">'+ICONS.eye+'<span>Buka</span></button></div></td></tr>');
-  }
-  for(const f of here){
-    const d=f.rel_path.slice(prefix.length);
-    const edBtns=isEd?'<button class="btn btn-sm" data-r="'+esc(f.file_id)+'" type="button">'+ICONS.edit+'<span>Rename</span></button><button class="btn btn-sm btn-danger" data-del="'+esc(f.file_id)+'" type="button">'+ICONS.trash+'<span>Hapus</span></button>':'';
-    rows.push('<tr><td><div class="name-cell">'+iconForFile(f.rel_path)+'<button class="item-link" data-o="'+esc(f.file_id)+'" type="button">'+esc(d)+'</button></div></td><td class="size-cell">'+fmtB(f.size_bytes)+'</td><td class="actions-cell"><div class="row-actions"><button class="btn btn-sm" data-o="'+esc(f.file_id)+'" type="button">'+ICONS.eye+'<span>Buka</span></button><a class="btn btn-sm" href="'+qUrl('/download','file_id='+encodeURIComponent(f.file_id))+'">'+ICONS.download+'<span>Unduh</span></a>'+edBtns+'</div></td></tr>');
-  }
-  $('content').innerHTML='<div class="panel"><table><thead><tr><th>Nama</th><th>Ukuran</th><th style="text-align:right">Aksi</th></tr></thead><tbody>'+(rows.length?rows.join(''):'<tr><td colspan="3"><div class="state-box"><strong>Folder ini kosong</strong>'+(isEd?'Tekan Upload atau Baru untuk menambahkan file.':'Belum ada file yang dibagikan di folder ini.')+'</div></td></tr>')+'</tbody></table></div>';
-  $('content').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{state.cwd=b.dataset.f;renderFolder()});
-  $('content').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{const f=state.files.find(x=>x.file_id===b.dataset.o);if(f)openPreviewModal(f)});
-  $('content').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{const f=state.files.find(x=>x.file_id===b.dataset.r);if(f)openRenameModal(f)});
-  $('content').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const f=state.files.find(x=>x.file_id===b.dataset.del);if(f)openDeleteModal(f)});
-}
-
-function openRenameModal(f){
-  $('modal-box').className='modal modal-sm';
-  $('modal-title').textContent='Ganti Nama File';
-  $('modal-actions').innerHTML='';
-  $('modal-body').innerHTML='<label for="rn-in">Nama atau path baru</label><input id="rn-in" type="text" value="'+esc(f.rel_path)+'"><div class="modal-foot"><button class="btn" id="m-close" type="button">Batal</button><button class="btn btn-primary" id="rn-ok" type="button">Simpan</button></div>';
-  $('m-close').onclick=closeModal;
-  const submit=async()=>{
-    const nx=$('rn-in').value.trim();if(!nx||nx===f.rel_path){closeModal();return}
-    const rs=await fetch(qUrl('/rename'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_id:f.file_id,new_rel_path:nx,base_version:f.version})});
-    if(rs.ok){closeModal();toast('Nama diperbarui.');await load()}else toast('Gagal rename.');
-  };
-  $('rn-ok').onclick=submit;$('rn-in').onkeydown=e=>{if(e.key==='Enter')submit()};
-  $('modal-bg').classList.remove('hidden');setTimeout(()=>{$('rn-in').focus();$('rn-in').select()},20);
-}
-
-function openDeleteModal(f){
-  $('modal-box').className='modal modal-sm';
-  $('modal-title').textContent='Hapus File';
-  $('modal-actions').innerHTML='';
-  $('modal-body').innerHTML='<p class="modal-desc">Pindahkan <strong>'+esc(f.name)+'</strong> ke Trash? Admin tetap bisa memulihkannya selama 30 hari.</p><div class="modal-foot"><button class="btn" id="m-close" type="button">Batal</button><button class="btn btn-danger" id="dl-ok" type="button">Hapus</button></div>';
-  $('m-close').onclick=closeModal;
-  $('dl-ok').onclick=async()=>{
-    const rs=await fetch(qUrl('/delete','file_id='+encodeURIComponent(f.file_id)),{method:'DELETE'});
-    if(rs.ok){closeModal();toast('File dipindahkan ke Trash.');await load()}else toast('Gagal menghapus file.');
-  };
-  $('modal-bg').classList.remove('hidden');
-}
-
-$('up-input').onchange=async e=>{
-  let ok=0;
-  for(const f of e.target.files){
-    const fd=new FormData();fd.append('file',f);fd.append('sub',state.cwd);
-    const rs=await fetch(qUrl('/upload'),{method:'POST',body:fd});
-    if(rs.ok)ok++;else toast('Gagal upload '+f.name);
-  }
-  e.target.value='';if(ok>0)toast(ok+' file berhasil diunggah.');await load();
-};
-
-function openNewModal(){
-  $('modal-box').className='modal modal-sm';
-  $('modal-title').textContent='Buat Baru';
-  $('modal-actions').innerHTML='';
-  $('modal-body').innerHTML='<label for="nt">Jenis</label><select id="nt"><option value="file">File teks / kode</option><option value="folder">Folder baru</option></select><label for="nn">Nama</label><input id="nn" type="text" placeholder="catatan.txt atau folder-baru"><div class="modal-foot"><button class="btn" id="m-close" type="button">Batal</button><button class="btn btn-primary" id="nc" type="button">Buat</button></div>';
-  $('m-close').onclick=closeModal;
-  $('nc').onclick=async()=>{
-    const k=$('nt').value,n=$('nn').value.trim().replace(/^\/+|\/+$/g,'');if(!n)return;
-    const p=(state.cwd?state.cwd+'/':'')+(k==='folder'?n+'/.keep':n);
-    const rs=await fetch(qUrl('/create'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rel_path:p,content:''})});
-    if(rs.ok){closeModal();toast(k==='folder'?'Folder dibuat.':'File dibuat.');await load()}else toast('Gagal membuat.');
-  };
-  $('modal-bg').classList.remove('hidden');setTimeout(()=>$('nn').focus(),20);
-}
-
-function openPreviewModal(f){
-  $('modal-box').className='modal modal-lg';
-  $('modal-title').textContent=f.name;
-  $('modal-actions').innerHTML='<a class="btn btn-sm" href="'+qUrl('/download','file_id='+encodeURIComponent(f.file_id))+'">'+ICONS.download+'<span>Unduh</span></a><button class="btn btn-sm" id="m-close" type="button">Tutup</button>';
-  $('m-close').onclick=closeModal;
-  $('modal-bg').classList.remove('hidden');
-  renderPreviewInto($('modal-body'),f,true);
-}
-
-async function renderPreviewInto(target,f,inModal){
-  const ext=fileExt(f.rel_path||f.name),fid=encodeURIComponent(f.file_id||'');
-  const inlineUrl=qUrl('/download','inline=1'+(CFG.isFolder?'&file_id='+fid:''));
-  if(imgE.has(ext)){target.innerHTML='<img class="preview-media" src="'+inlineUrl+'" alt="'+esc(f.name)+'">';return}
-  if(ext==='pdf'){target.innerHTML='<iframe class="preview-frame" src="'+inlineUrl+'"></iframe>';return}
-  if(vidE.has(ext)){target.innerHTML='<video class="preview-media" controls src="'+inlineUrl+'"></video>';return}
-  if(audE.has(ext)){target.innerHTML='<audio style="width:100%%" controls src="'+inlineUrl+'"></audio>';return}
-  if(ext==='docx'){
-    const rs=await fetch(qUrl('/preview-docx',CFG.isFolder?'file_id='+fid:''));
-    const d=rs.ok?await rs.json():{text:'Gagal memuat preview .docx'};
-    target.innerHTML='<div class="modal-desc">Mode baca saja. Download untuk edit penuh di Word.</div><div class="docx-text">'+esc(d.text||'(Kosong)')+'</div>';
-    return;
-  }
-  if(txtE.has(ext)||!ext){
-    const rs=await fetch(inlineUrl);const text=rs.ok?await rs.text():'';
-    const ro=isEd?'':' readonly';
-    target.innerHTML='<textarea id="ed" class="editor-area" spellcheck="false"'+ro+'></textarea>';
-    $('ed').value=text;
-    if(isEd){
-      state.viewer=f;
-      const bar=inModal?$('modal-actions'):$('top-actions');
-      const sb=document.createElement('button');sb.id='save-btn';sb.className='btn btn-sm btn-primary';sb.textContent='Simpan';
-      sb.onclick=async()=>{
-        const sv=await fetch(qUrl('/content'),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_id:f.file_id,content:$('ed').value,base_version:f.version})});
-        if(sv.ok){const d=await sv.json();f.version=d.version;toast('Perubahan disimpan.')}else toast('Gagal menyimpan.');
-      };
-      bar.prepend(sb);
-    }
-    return;
-  }
-  target.innerHTML='<div class="panel"><div class="state-box"><strong>Format tidak didukung untuk preview</strong>Gunakan tombol Download di atas untuk membuka file.</div></div>';
-}
-load();
-</script></body></html>`

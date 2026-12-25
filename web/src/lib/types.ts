@@ -1,0 +1,87 @@
+export type ThemeMode = 'light' | 'dark';
+export type ViewMode = 'list' | 'grid';
+export type NavSection = 'drive' | 'shares' | 'trash';
+
+export interface FileItem {
+  file_id: string;
+  rel_path: string;
+  name?: string;
+  size_bytes: number;
+  sha256_hash?: string;
+  version: number;
+  updated_at?: string;
+}
+
+export interface TrashItem {
+  file_id: string;
+  rel_path: string;
+  size_bytes: number;
+  version: number;
+  deleted_at?: string;
+  purge_after?: string;
+}
+
+export interface StorageQuota {
+  total_bytes: number;
+  used_bytes: number;
+  free_bytes: number;
+}
+
+export interface ShareLinkItem {
+  share_id: string;
+  file_id: string;
+  folder_path: string;
+  is_folder: boolean;
+  permission: 'viewer' | 'editor';
+  allow_upload: boolean;
+  rel_path?: string;
+  share_path: string;
+  token_prefix: string;
+  has_password: boolean;
+  expires_at?: string | null;
+  created_at?: string;
+}
+
+export interface ShareBootstrap {
+  token: string;
+  query: string;
+  isFolder: boolean;
+  permission: 'viewer' | 'editor';
+  name: string;
+  fileId: string;
+  relPath: string;
+  sizeBytes: number;
+}
+
+export interface UploadProgressItem {
+  id: string;
+  name: string;
+  loaded: number;
+  total: number;
+  percent: number;
+  status: 'uploading' | 'done' | 'error';
+  error?: string;
+  abort?: () => void;
+}
+
+export interface FolderEntry {
+  kind: 'folder';
+  name: string;
+  path: string;
+  count: number;
+}
+
+export interface FileEntry {
+  kind: 'file';
+  name: string;
+  path: string;
+  file: FileItem;
+}
+
+export type DirEntry = FolderEntry | FileEntry;
+
+declare global {
+  interface Window {
+    __CLOUDDRIVE_SHARE__?: ShareBootstrap;
+  }
+}

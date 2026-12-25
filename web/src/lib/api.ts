@@ -1,0 +1,348 @@
+import type {
+  FileItem,
+  ShareBootstrap,
+  ShareLinkItem,
+  StorageQuota,
+  TrashItem,
+} from './types';
+
+const TOKEN_KEY = 'cd_token';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function getToken(): string {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setToken(token: string) {
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
+
+async function parseErrorMessage(res: Response): Promise<string> {
+  const ct = res.headers.get('content-type') || '';
+  if (ct.includes('application/json')) {
+    const data = await res.json().catch(() => null);
+    if (data?.error?.message) return String(data.error.message);
+    if (data?.message) return String(data.message);
+  }
+  const text = await res.text().catch(() => '');
+  return text.trim() || `HTTP ${res.status}`;
+}
+
+async function request<T>(path: string, init: RequestInit = {}, auth = true): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (auth) {
+    const token = getToken();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(path, { ...init, headers });
+  if (!res.ok) {
+    throw new ApiError(res.status, await parseErrorMessage(res));
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+// XHR is used instead of fetch because upload byte progress events require XMLHttpRequest.
+export function uploadWithProgress(
+  url: string,
+  formData: FormData,
+  opts: {
+    auth?: boolean;
+    onProgress?: (loaded: number, total: number) => void;
+  } = {},
+): { promise: Promise<unknown>; abort: () => void } {
+  const xhr = new XMLHttpRequest();
+  const promise = new Promise<unknown>((resolve, reject) => {
+    xhr.open('POST', url, true);
+    if (opts.auth) {
+      const token = getToken();
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && opts.onProgress) {
+        opts.onProgress(ev.loaded, ev.total);
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(xhr.responseText ? JSON.parse(xhr.responseText) : null);
+        } catch {
+          resolve(null);
+        }
+        return;
+      }
+      let msg = xhr.responseText || `HTTP ${xhr.status}`;
+      try {
+        const parsed = JSON.parse(xhr.responseText);
+        if (parsed?.error?.message) msg = parsed.error.message;
+      } catch {
+        // Keep raw response text.
+      }
+      reject(new ApiError(xhr.status, msg));
+    };
+    xhr.onerror = () => reject(new ApiError(0, 'Koneksi upload terputus.'));
+    xhr.onabort = () => reject(new ApiError(0, 'Upload dibatalkan.'));
+    xhr.send(formData);
+  });
+  return { promise, abort: () => xhr.abort() };
+}
+
+export async function loginAdmin(username: string, password: string): Promise<string> {
+  const data = await request<{ api_key: string }>(
+    '/api/v1/auth/login',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username,
+        password,
+        client_id: 'web-ui',
+        device_name: 'CloudDrive Web UI',
+      }),
+    },
+    false,
+  );
+  setToken(data.api_key);
+  return data.api_key;
+}
+
+export async function logoutAdmin(): Promise<void> {
+  try {
+    await request('/api/v1/auth/logout', { method: 'POST' });
+  } catch {
+    // Clear local token even if server session already expired.
+  } finally {
+    setToken('');
+  }
+}
+
+export async function fetchQuota(): Promise<StorageQuota> {
+  return request<StorageQuota>('/api/v1/storage/quota');
+}
+
+export async function fetchFiles(): Promise<FileItem[]> {
+  const data = await request<{ files?: FileItem[] }>('/api/v1/files');
+  return Array.isArray(data.files) ? data.files : [];
+}
+
+export async function fetchTrash(): Promise<TrashItem[]> {
+  const data = await request<{ files?: TrashItem[] }>('/api/v1/files/trash');
+  return Array.isArray(data.files) ? data.files : [];
+}
+
+export async function createFile(relPath: string, content = ''): Promise<FileItem> {
+  return request<FileItem>('/api/v1/files/create', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rel_path: relPath, content }),
+  });
+}
+
+export async function saveFileContent(
+  fileId: string,
+  content: string,
+  baseVersion: number,
+): Promise<{ file_id: string; size_bytes: number; version: number }> {
+  return request(`/api/v1/files/${encodeURIComponent(fileId)}/content`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, base_version: baseVersion }),
+  });
+}
+
+export async function renameFile(fileId: string, newRelPath: string, baseVersion: number) {
+  return request('/api/v1/files/rename', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      file_id: fileId,
+      new_rel_path: newRelPath,
+      base_version: baseVersion,
+    }),
+  });
+}
+
+export async function deleteFile(fileId: string, baseVersion: number) {
+  return request(
+    `/api/v1/files/${encodeURIComponent(fileId)}?base_version=${baseVersion}`,
+    { method: 'DELETE' },
+  );
+}
+
+export async function restoreFile(fileId: string) {
+  return request(`/api/v1/files/${encodeURIComponent(fileId)}/restore`, { method: 'POST' });
+}
+
+export async function purgeFile(fileId: string) {
+  return request(`/api/v1/files/${encodeURIComponent(fileId)}/purge`, { method: 'DELETE' });
+}
+
+export async function fetchDocxPreview(fileId: string): Promise<string> {
+  const data = await request<{ text: string }>(
+    `/api/v1/files/${encodeURIComponent(fileId)}/preview-docx`,
+  );
+  return data.text || '';
+}
+
+export function adminDownloadUrl(relPath: string, inline = false): string {
+  const q = new URLSearchParams({ path: relPath });
+  if (inline) q.set('inline', '1');
+  return `/api/v1/files/download?${q.toString()}`;
+}
+
+export async function fetchAuthenticatedBlobUrl(url: string): Promise<string> {
+  const headers = new Headers();
+  const token = getToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const res = await fetch(url, { headers });
+  if (!res.ok) throw new ApiError(res.status, await parseErrorMessage(res));
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function fetchAuthenticatedText(url: string): Promise<string> {
+  const headers = new Headers();
+  const token = getToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const res = await fetch(url, { headers });
+  if (!res.ok) throw new ApiError(res.status, await parseErrorMessage(res));
+  return res.text();
+}
+
+export async function fetchShares(): Promise<ShareLinkItem[]> {
+  const data = await request<{ shares?: ShareLinkItem[] }>('/api/v1/shares');
+  return Array.isArray(data.shares) ? data.shares : [];
+}
+
+export async function createShare(payload: {
+  file_id?: string;
+  folder_path?: string;
+  permission: 'viewer' | 'editor';
+  allow_upload: boolean;
+  password?: string;
+  expires_in_hours?: number;
+}): Promise<ShareLinkItem> {
+  return request<ShareLinkItem>('/api/v1/shares', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateShare(
+  shareId: string,
+  payload: { permission?: 'viewer' | 'editor'; password?: string; remove_password?: boolean },
+): Promise<void> {
+  await request(`/api/v1/shares/${encodeURIComponent(shareId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function revokeShare(shareId: string): Promise<void> {
+  await request(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: 'DELETE' });
+}
+
+export function shareUrl(cfg: ShareBootstrap, suffix: string, extra?: Record<string, string>): string {
+  const params = new URLSearchParams(cfg.query);
+  if (extra) {
+    Object.entries(extra).forEach(([k, v]) => {
+      if (v) params.set(k, v);
+    });
+  }
+  return `/s/${encodeURIComponent(cfg.token)}${suffix}?${params.toString()}`;
+}
+
+export async function fetchShareData(cfg: ShareBootstrap): Promise<{
+  is_folder: boolean;
+  permission: 'viewer' | 'editor';
+  name?: string;
+  file?: FileItem;
+  files?: FileItem[];
+}> {
+  return request(shareUrl(cfg, '/data'), {}, false);
+}
+
+export async function shareCreateFile(cfg: ShareBootstrap, relPath: string, content = '') {
+  return request<FileItem>(
+    shareUrl(cfg, '/create'),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rel_path: relPath, content }),
+    },
+    false,
+  );
+}
+
+export async function shareSaveContent(
+  cfg: ShareBootstrap,
+  fileId: string,
+  content: string,
+  baseVersion: number,
+): Promise<{ file_id: string; size_bytes: number; version: number }> {
+  return request(
+    shareUrl(cfg, '/content'),
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file_id: fileId, content, base_version: baseVersion }),
+    },
+    false,
+  );
+}
+
+export async function shareRenameFile(
+  cfg: ShareBootstrap,
+  fileId: string,
+  newRelPath: string,
+  baseVersion: number,
+) {
+  return request(
+    shareUrl(cfg, '/rename'),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        file_id: fileId,
+        new_rel_path: newRelPath,
+        base_version: baseVersion,
+      }),
+    },
+    false,
+  );
+}
+
+export async function shareDeleteFile(cfg: ShareBootstrap, fileId: string) {
+  return request(shareUrl(cfg, '/delete', { file_id: fileId }), { method: 'DELETE' }, false);
+}
+
+export async function shareFetchDocxPreview(cfg: ShareBootstrap, fileId?: string): Promise<string> {
+  const data = await request<{ text: string }>(
+    shareUrl(cfg, '/preview-docx', fileId ? { file_id: fileId } : undefined),
+    {},
+    false,
+  );
+  return data.text || '';
+}

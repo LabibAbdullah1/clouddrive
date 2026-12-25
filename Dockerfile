@@ -1,3 +1,10 @@
+FROM node:22-alpine AS web-builder
+WORKDIR /web
+COPY web/package.json web/package-lock.json* ./
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+COPY web/ ./
+RUN npm run build
+
 FROM golang:1.27-alpine AS builder
 WORKDIR /src
 
@@ -9,6 +16,7 @@ RUN go mod download
 
 COPY shared/ ./shared/
 COPY server/ ./server/
+COPY --from=web-builder /web/dist ./server/internal/webui/dist
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/clouddrive-server ./server/cmd/server
 
 FROM alpine:3.20

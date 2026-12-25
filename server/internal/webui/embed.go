@@ -7,28 +7,34 @@ import (
 	"strings"
 )
 
-//go:embed index.html static/*
+//go:embed all:dist
 var assets embed.FS
 
-// Handler serves the modular CloudDrive Web File Manager UI and its embedded
-// CSS/JS assets with zero external CDN or Node.js build step.
+// IndexHTML returns the compiled React entry document for server-side injection
+// of non-sensitive Share Portal bootstrap state.
+func IndexHTML() []byte {
+	b, err := assets.ReadFile("dist/index.html")
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// Handler serves the compiled React Web UI and its hashed static assets from the Go binary.
 func Handler() http.Handler {
-	indexHTML, err := assets.ReadFile("index.html")
+	indexHTML := IndexHTML()
+	assetsFS, err := fs.Sub(assets, "dist/assets")
 	if err != nil {
 		panic(err)
 	}
-	staticFS, err := fs.Sub(assets, "static")
-	if err != nil {
-		panic(err)
-	}
-	fileSrv := http.StripPrefix("/static/", http.FileServerFS(staticFS))
+	fileSrv := http.StripPrefix("/assets/", http.FileServerFS(assetsFS))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 
-		if strings.HasPrefix(r.URL.Path, "/static/") {
-			w.Header().Set("Cache-Control", "public, max-age=3600")
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			fileSrv.ServeHTTP(w, r)
 			return
 		}
