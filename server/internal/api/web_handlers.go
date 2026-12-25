@@ -287,12 +287,13 @@ func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
-	if !s.limiter.allow(clientIP(r)) {
-		w.Header().Set("Retry-After", "60")
-		http.Error(w, "terlalu banyak percobaan", http.StatusTooManyRequests)
+	token := r.PathValue("token")
+	key := clientIP(r) + "|share:" + hashShareToken(token)[:12]
+	if allowed, retryAfter := s.shareLimiter.check(key); !allowed {
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfter))
+		http.Error(w, "Terlalu banyak percobaan password. Coba lagi beberapa menit.", http.StatusTooManyRequests)
 		return
 	}
-	token := r.PathValue("token")
 	sh, err := s.db.GetActiveShareByTokenHash(r.Context(), hashShareToken(token))
 	if err != nil {
 		http.Error(w, "Link tidak ditemukan atau sudah kedaluwarsa.", http.StatusNotFound)
@@ -300,9 +301,11 @@ func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 	pw := r.FormValue("password")
 	if sh.HasPassword && bcrypt.CompareHashAndPassword([]byte(sh.PasswordHash), []byte(pw)) != nil {
+		s.shareLimiter.recordFailure(key)
 		http.Error(w, "Password salah.", http.StatusUnauthorized)
 		return
 	}
+	s.shareLimiter.reset(key)
 	s.serveSharedBlob(w, r, sh)
 }
 

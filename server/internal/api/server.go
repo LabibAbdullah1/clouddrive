@@ -40,11 +40,12 @@ func DefaultConfig() Config {
 }
 
 type Server struct {
-	db      *db.Store
-	store   storage.BlobStore
-	cfg     Config
-	limiter *ipRateLimiter
-	mux     *http.ServeMux
+	db           *db.Store
+	store        storage.BlobStore
+	cfg          Config
+	limiter      *ipRateLimiter
+	shareLimiter *ipRateLimiter
+	mux          *http.ServeMux
 }
 
 func NewServer(store *db.Store, blobs storage.BlobStore, cfg Config) *Server {
@@ -52,11 +53,12 @@ func NewServer(store *db.Store, blobs storage.BlobStore, cfg Config) *Server {
 		cfg = DefaultConfig()
 	}
 	s := &Server{
-		db:      store,
-		store:   blobs,
-		cfg:     cfg,
-		limiter: newIPRateLimiter(cfg.LoginRatePerMinute),
-		mux:     http.NewServeMux(),
+		db:           store,
+		store:        blobs,
+		cfg:          cfg,
+		limiter:      newIPRateLimiter(cfg.LoginRatePerMinute),
+		shareLimiter: newProgressiveLimiter(5, time.Minute, true),
+		mux:          http.NewServeMux(),
 	}
 	s.registerRoutes()
 	return s
@@ -126,9 +128,9 @@ type loginRequest struct {
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if !s.limiter.allow(clientIP(r)) {
-		w.Header().Set("Retry-After", "60")
-		writeError(w, http.StatusTooManyRequests, "RATE_LIMITED", "too many login attempts", true)
+	ip := clientIP(r)
+	if allowed, retryAfter := s.limiter.check(ip); !allowed {
+		writeRateLimited(w, retryAfter, "terlalu banyak percobaan login, coba lagi nanti")
 		return
 	}
 
@@ -147,15 +149,27 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		req.DeviceName = req.ClientID
 	}
 
+	userKey := ip + "|" + strings.ToLower(req.Username)
+	if allowed, retryAfter := s.limiter.check(userKey); !allowed {
+		writeRateLimited(w, retryAfter, "akun diblokir sementara karena terlalu banyak percobaan gagal")
+		return
+	}
+
 	u, err := s.db.GetUserByUsername(r.Context(), req.Username)
 	if err != nil {
+		s.limiter.recordFailure(ip)
+		s.limiter.recordFailure(userKey)
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials", false)
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(req.Password)); err != nil {
+		s.limiter.recordFailure(ip)
+		s.limiter.recordFailure(userKey)
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials", false)
 		return
 	}
+	s.limiter.reset(ip)
+	s.limiter.reset(userKey)
 
 	rawBytes := make([]byte, 24)
 	_, _ = rand.Read(rawBytes)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Frame-Options", "DENY")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -77,58 +79,171 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+type rateEntry struct {
+	hits         []time.Time
+	blockedUntil time.Time
+	strikes      int
+}
+
+// ipRateLimiter tracks sliding-window events with progressive lockout (1m -> 5m -> 15m)
+// and automatic stale-key eviction to prevent unbounded memory growth.
 type ipRateLimiter struct {
-	mu      sync.Mutex
-	limit   int
-	window  time.Duration
-	entries map[string][]time.Time
+	mu          sync.Mutex
+	limit       int
+	window      time.Duration
+	progressive bool
+	entries     map[string]*rateEntry
 }
 
 func newIPRateLimiter(limitPerMinute int) *ipRateLimiter {
-	if limitPerMinute <= 0 {
-		limitPerMinute = 10
+	return newProgressiveLimiter(limitPerMinute, time.Minute, true)
+}
+
+func newProgressiveLimiter(limit int, window time.Duration, progressive bool) *ipRateLimiter {
+	if limit <= 0 {
+		limit = 5
 	}
 	return &ipRateLimiter{
-		limit:   limitPerMinute,
-		window:  time.Minute,
-		entries: make(map[string][]time.Time),
+		limit:       limit,
+		window:      window,
+		progressive: progressive,
+		entries:     make(map[string]*rateEntry),
 	}
 }
 
-func (rl *ipRateLimiter) allow(ip string) bool {
-	now := time.Now()
+func (rl *ipRateLimiter) evictLocked(now time.Time) {
+	if len(rl.entries) <= 1024 {
+		return
+	}
 	cutoff := now.Add(-rl.window)
-
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-
-	if len(rl.entries) > 1024 {
-		for k, times := range rl.entries {
-			if len(times) == 0 || times[len(times)-1].Before(cutoff) {
-				delete(rl.entries, k)
-			}
+	for k, e := range rl.entries {
+		if now.After(e.blockedUntil) && (len(e.hits) == 0 || e.hits[len(e.hits)-1].Before(cutoff)) {
+			delete(rl.entries, k)
 		}
 	}
+}
 
-	hist := rl.entries[ip]
-	kept := hist[:0]
-	for _, t := range hist {
+func (rl *ipRateLimiter) pruneHitsLocked(e *rateEntry, cutoff time.Time) {
+	kept := e.hits[:0]
+	for _, t := range e.hits {
 		if t.After(cutoff) {
 			kept = append(kept, t)
 		}
 	}
-	if len(kept) >= rl.limit {
-		rl.entries[ip] = kept
+	e.hits = kept
+}
+
+// check returns (allowed, retryAfterSeconds) without recording a failure.
+func (rl *ipRateLimiter) check(key string) (bool, int) {
+	now := time.Now()
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	e, ok := rl.entries[key]
+	if !ok {
+		return true, 0
+	}
+	if now.Before(e.blockedUntil) {
+		sec := int(time.Until(e.blockedUntil).Seconds())
+		if sec < 1 {
+			sec = 1
+		}
+		return false, sec
+	}
+	rl.pruneHitsLocked(e, now.Add(-rl.window))
+	if len(e.hits) >= rl.limit {
+		return false, int(rl.window.Seconds())
+	}
+	return true, 0
+}
+
+// recordFailure records a failed auth attempt and triggers progressive lockout once limit is reached.
+func (rl *ipRateLimiter) recordFailure(key string) {
+	now := time.Now()
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	rl.evictLocked(now)
+
+	e, ok := rl.entries[key]
+	if !ok {
+		e = &rateEntry{}
+		rl.entries[key] = e
+	}
+	rl.pruneHitsLocked(e, now.Add(-rl.window))
+	e.hits = append(e.hits, now)
+	if len(e.hits) >= rl.limit && rl.progressive {
+		e.strikes++
+		var lockDur time.Duration
+		switch e.strikes {
+		case 1:
+			lockDur = time.Minute
+		case 2:
+			lockDur = 5 * time.Minute
+		default:
+			lockDur = 15 * time.Minute
+		}
+		e.blockedUntil = now.Add(lockDur)
+		e.hits = nil
+	}
+}
+
+func (rl *ipRateLimiter) reset(key string) {
+	rl.mu.Lock()
+	delete(rl.entries, key)
+	rl.mu.Unlock()
+}
+
+// allow combines check + hit recording (used for general request throttling).
+func (rl *ipRateLimiter) allow(key string) bool {
+	now := time.Now()
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	rl.evictLocked(now)
+
+	e, ok := rl.entries[key]
+	if !ok {
+		e = &rateEntry{}
+		rl.entries[key] = e
+	}
+	if now.Before(e.blockedUntil) {
 		return false
 	}
-	rl.entries[ip] = append(kept, now)
+	rl.pruneHitsLocked(e, now.Add(-rl.window))
+	if len(e.hits) >= rl.limit {
+		return false
+	}
+	e.hits = append(e.hits, now)
 	return true
 }
 
-func clientIP(r *http.Request) string {
+// RealClientIP extracts the visitor IP, trusting X-Forwarded-For / X-Real-IP
+// only when the immediate peer is loopback (local reverse proxy like Apache/Caddy).
+func RealClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			first, _, _ := strings.Cut(xff, ",")
+			if first = strings.TrimSpace(first); first != "" {
+				return first
+			}
+		}
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+			return xri
+		}
 	}
 	return host
+}
+
+func clientIP(r *http.Request) string {
+	return RealClientIP(r)
+}
+
+func writeRateLimited(w http.ResponseWriter, retryAfterSec int, msg string) {
+	if retryAfterSec < 1 {
+		retryAfterSec = 60
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(retryAfterSec))
+	writeError(w, http.StatusTooManyRequests, "RATE_LIMITED", msg, true)
 }

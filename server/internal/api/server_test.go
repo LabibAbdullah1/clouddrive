@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"clouddrive/server/internal/db"
 	"clouddrive/server/internal/storage"
@@ -388,5 +389,38 @@ func TestWebCRUDQuotaAndShareLinks(t *testing.T) {
 	_ = purge.Body.Close()
 	if purge.StatusCode != http.StatusNoContent {
 		t.Fatalf("purge status=%d", purge.StatusCode)
+	}
+}
+
+func TestRealClientIPAndShareBruteForceLockout(t *testing.T) {
+	// Spoofed X-Forwarded-For from non-loopback peer is ignored
+	reqExt := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqExt.RemoteAddr = "203.0.113.9:12345"
+	reqExt.Header.Set("X-Forwarded-For", "198.51.100.1")
+	if got := RealClientIP(reqExt); got != "203.0.113.9" {
+		t.Fatalf("expected peer IP 203.0.113.9, got %q", got)
+	}
+
+	// Loopback reverse proxy trusts first X-Forwarded-For IP
+	reqProxy := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqProxy.RemoteAddr = "127.0.0.1:54321"
+	reqProxy.Header.Set("X-Forwarded-For", "198.51.100.42, 127.0.0.1")
+	if got := RealClientIP(reqProxy); got != "198.51.100.42" {
+		t.Fatalf("expected forwarded IP 198.51.100.42, got %q", got)
+	}
+
+	// Progressive login lockout clears on success and triggers Retry-After on brute force
+	rl := newProgressiveLimiter(2, time.Minute, true)
+	rl.recordFailure("ip1")
+	if ok, _ := rl.check("ip1"); !ok {
+		t.Fatal("should still be allowed after 1 failure")
+	}
+	rl.recordFailure("ip1")
+	if ok, retry := rl.check("ip1"); ok || retry < 1 {
+		t.Fatalf("expected lockout with retry>=1, got ok=%v retry=%d", ok, retry)
+	}
+	rl.reset("ip1")
+	if ok, _ := rl.check("ip1"); !ok {
+		t.Fatal("expected reset to clear lockout")
 	}
 }

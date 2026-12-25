@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"clouddrive/server/internal/api"
 	"clouddrive/server/internal/db"
 	"clouddrive/server/internal/storage"
 	"clouddrive/shared/pathsanitize"
@@ -71,10 +72,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 
-	ip := r.RemoteAddr
-	if host, _, ok := strings.Cut(ip, ":"); ok && host != "" {
-		ip = host
-	}
+	ip := api.RealClientIP(r)
 	if !h.allowAttempt(ip) {
 		w.Header().Set("Retry-After", "60")
 		http.Error(w, "too many failed authentication attempts", http.StatusTooManyRequests)
