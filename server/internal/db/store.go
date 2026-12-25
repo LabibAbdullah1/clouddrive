@@ -508,7 +508,10 @@ func (s *Store) RestoreFileTx(ctx context.Context, fileID, originClientID string
 
 type ShareLink struct {
 	ShareID       string     `json:"share_id"`
-	FileID        string     `json:"file_id"`
+	FileID        string     `json:"file_id,omitempty"`
+	FolderPath    string     `json:"folder_path,omitempty"`
+	IsFolder      bool       `json:"is_folder"`
+	AllowUpload   bool       `json:"allow_upload"`
 	RelPath       string     `json:"rel_path"`
 	SizeBytes     int64      `json:"size_bytes"`
 	CreatedBy     string     `json:"created_by"`
@@ -571,8 +574,15 @@ func (s *Store) CreateShareLink(ctx context.Context, sh ShareLink) (ShareLink, e
 	}
 	sh.CreatedAt = now
 	sh.HasPassword = sh.PasswordHash != ""
+	sh.IsFolder = sh.FolderPath != ""
 
-	var pwHash, expires sql.NullString
+	var fileID, folderPath, pwHash, expires sql.NullString
+	if sh.FileID != "" {
+		fileID = sql.NullString{String: sh.FileID, Valid: true}
+	}
+	if sh.FolderPath != "" {
+		folderPath = sql.NullString{String: sh.FolderPath, Valid: true}
+	}
 	if sh.PasswordHash != "" {
 		pwHash = sql.NullString{String: sh.PasswordHash, Valid: true}
 	}
@@ -580,12 +590,19 @@ func (s *Store) CreateShareLink(ctx context.Context, sh ShareLink) (ShareLink, e
 		expires = sql.NullString{String: sh.ExpiresAt.UTC().Format(time.RFC3339Nano), Valid: true}
 	}
 
+	allowUpload := 0
+	if sh.IsFolder && sh.AllowUpload {
+		allowUpload = 1
+	} else {
+		sh.AllowUpload = false
+	}
+
 	_, err := s.sql.ExecContext(ctx, `
 		INSERT INTO share_links (
-			share_id, file_id, created_by, token_prefix, token_hash,
-			password_hash, expires_at, download_count, revoked_at, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?)
-	`, sh.ShareID, sh.FileID, sh.CreatedBy, sh.TokenPrefix, sh.TokenHash, pwHash, expires, now.Format(time.RFC3339Nano))
+			share_id, file_id, folder_path, created_by, token_prefix, token_hash,
+			password_hash, expires_at, download_count, revoked_at, created_at, allow_upload
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)
+	`, sh.ShareID, fileID, folderPath, sh.CreatedBy, sh.TokenPrefix, sh.TokenHash, pwHash, expires, now.Format(time.RFC3339Nano), allowUpload)
 	if err != nil {
 		return ShareLink{}, err
 	}
@@ -594,25 +611,40 @@ func (s *Store) CreateShareLink(ctx context.Context, sh ShareLink) (ShareLink, e
 
 func (s *Store) GetActiveShareByTokenHash(ctx context.Context, tokenHash string) (ShareLink, error) {
 	var sh ShareLink
-	var pwHash, expires, revoked sql.NullString
+	var fileID, folderPath, relPath, pwHash, expires, revoked sql.NullString
+	var sizeBytes, allowUploadInt sql.NullInt64
+	var isDeleted sql.NullInt64
 	var created string
 	err := s.sql.QueryRowContext(ctx, `
-		SELECT sl.share_id, sl.file_id, f.rel_path, f.size_bytes, sl.created_by,
-			sl.token_prefix, sl.token_hash, sl.password_hash, sl.expires_at,
-			sl.download_count, sl.revoked_at, sl.created_at
+		SELECT sl.share_id, sl.file_id, sl.folder_path, f.rel_path, f.size_bytes, f.is_deleted,
+			sl.created_by, sl.token_prefix, sl.token_hash, sl.password_hash, sl.expires_at,
+			sl.download_count, sl.revoked_at, sl.created_at, sl.allow_upload
 		FROM share_links sl
-		JOIN files f ON f.file_id = sl.file_id
-		WHERE sl.token_hash = ? AND sl.revoked_at IS NULL AND f.is_deleted = 0
+		LEFT JOIN files f ON f.file_id = sl.file_id
+		WHERE sl.token_hash = ? AND sl.revoked_at IS NULL
 	`, tokenHash).Scan(
-		&sh.ShareID, &sh.FileID, &sh.RelPath, &sh.SizeBytes, &sh.CreatedBy,
-		&sh.TokenPrefix, &sh.TokenHash, &pwHash, &expires,
-		&sh.DownloadCount, &revoked, &created,
+		&sh.ShareID, &fileID, &folderPath, &relPath, &sizeBytes, &isDeleted,
+		&sh.CreatedBy, &sh.TokenPrefix, &sh.TokenHash, &pwHash, &expires,
+		&sh.DownloadCount, &revoked, &created, &allowUploadInt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ShareLink{}, ErrNotFound
 	}
 	if err != nil {
 		return ShareLink{}, err
+	}
+	sh.AllowUpload = allowUploadInt.Valid && allowUploadInt.Int64 == 1
+	if fileID.Valid {
+		if isDeleted.Valid && isDeleted.Int64 == 1 {
+			return ShareLink{}, ErrNotFound
+		}
+		sh.FileID = fileID.String
+		sh.RelPath = relPath.String
+		sh.SizeBytes = sizeBytes.Int64
+	} else if folderPath.Valid {
+		sh.IsFolder = true
+		sh.FolderPath = folderPath.String
+		sh.RelPath = folderPath.String
 	}
 	if pwHash.Valid && pwHash.String != "" {
 		sh.PasswordHash = pwHash.String
@@ -631,12 +663,12 @@ func (s *Store) GetActiveShareByTokenHash(ctx context.Context, tokenHash string)
 
 func (s *Store) ListShareLinks(ctx context.Context, userID string) ([]ShareLink, error) {
 	rows, err := s.sql.QueryContext(ctx, `
-		SELECT sl.share_id, sl.file_id, f.rel_path, f.size_bytes, sl.created_by,
-			sl.token_prefix, sl.token_hash, sl.password_hash, sl.expires_at,
-			sl.download_count, sl.revoked_at, sl.created_at
+		SELECT sl.share_id, sl.file_id, sl.folder_path, f.rel_path, f.size_bytes, f.is_deleted,
+			sl.created_by, sl.token_prefix, sl.token_hash, sl.password_hash, sl.expires_at,
+			sl.download_count, sl.revoked_at, sl.created_at, sl.allow_upload
 		FROM share_links sl
-		JOIN files f ON f.file_id = sl.file_id
-		WHERE sl.created_by = ? AND sl.revoked_at IS NULL AND f.is_deleted = 0
+		LEFT JOIN files f ON f.file_id = sl.file_id
+		WHERE sl.created_by = ? AND sl.revoked_at IS NULL
 		ORDER BY sl.created_at DESC
 	`, userID)
 	if err != nil {
@@ -648,14 +680,28 @@ func (s *Store) ListShareLinks(ctx context.Context, userID string) ([]ShareLink,
 	now := time.Now().UTC()
 	for rows.Next() {
 		var sh ShareLink
-		var pwHash, expires, revoked sql.NullString
+		var fileID, folderPath, relPath, pwHash, expires, revoked sql.NullString
+		var sizeBytes, isDeleted, allowUploadInt sql.NullInt64
 		var created string
 		if err := rows.Scan(
-			&sh.ShareID, &sh.FileID, &sh.RelPath, &sh.SizeBytes, &sh.CreatedBy,
-			&sh.TokenPrefix, &sh.TokenHash, &pwHash, &expires,
-			&sh.DownloadCount, &revoked, &created,
+			&sh.ShareID, &fileID, &folderPath, &relPath, &sizeBytes, &isDeleted,
+			&sh.CreatedBy, &sh.TokenPrefix, &sh.TokenHash, &pwHash, &expires,
+			&sh.DownloadCount, &revoked, &created, &allowUploadInt,
 		); err != nil {
 			return nil, err
+		}
+		sh.AllowUpload = allowUploadInt.Valid && allowUploadInt.Int64 == 1
+		if fileID.Valid {
+			if isDeleted.Valid && isDeleted.Int64 == 1 {
+				continue
+			}
+			sh.FileID = fileID.String
+			sh.RelPath = relPath.String
+			sh.SizeBytes = sizeBytes.Int64
+		} else if folderPath.Valid {
+			sh.IsFolder = true
+			sh.FolderPath = folderPath.String
+			sh.RelPath = folderPath.String
 		}
 		if pwHash.Valid && pwHash.String != "" {
 			sh.HasPassword = true

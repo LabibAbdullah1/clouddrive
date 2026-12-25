@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -8,6 +9,8 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -43,9 +46,27 @@ type Server struct {
 	db           *db.Store
 	store        storage.BlobStore
 	cfg          Config
-	limiter      *ipRateLimiter
-	shareLimiter *ipRateLimiter
-	mux          *http.ServeMux
+	shareSecret  []byte
+	limiter       *ipRateLimiter
+	shareLimiter  *ipRateLimiter
+	uploadLimiter *ipRateLimiter
+	mux           *http.ServeMux
+}
+
+func loadOrCreateShareSecret(rootDir string) []byte {
+	if env := strings.TrimSpace(os.Getenv("CLOUDDRIVE_SHARE_SECRET")); env != "" {
+		return []byte(env)
+	}
+	secretPath := filepath.Join(rootDir, ".share_secret")
+	if b, err := os.ReadFile(secretPath); err == nil && len(bytes.TrimSpace(b)) >= 32 {
+		return bytes.TrimSpace(b)
+	}
+	raw := make([]byte, 32)
+	_, _ = rand.Read(raw)
+	encoded := []byte(hex.EncodeToString(raw))
+	_ = os.MkdirAll(rootDir, 0o755)
+	_ = os.WriteFile(secretPath, encoded, 0o600)
+	return encoded
 }
 
 func NewServer(store *db.Store, blobs storage.BlobStore, cfg Config) *Server {
@@ -56,9 +77,11 @@ func NewServer(store *db.Store, blobs storage.BlobStore, cfg Config) *Server {
 		db:           store,
 		store:        blobs,
 		cfg:          cfg,
-		limiter:      newIPRateLimiter(cfg.LoginRatePerMinute),
-		shareLimiter: newProgressiveLimiter(5, time.Minute, true),
-		mux:          http.NewServeMux(),
+		shareSecret:  loadOrCreateShareSecret(blobs.RootDir()),
+		limiter:       newIPRateLimiter(cfg.LoginRatePerMinute),
+		shareLimiter:  newProgressiveLimiter(5, time.Minute, true),
+		uploadLimiter: newProgressiveLimiter(10, time.Minute, false),
+		mux:           http.NewServeMux(),
 	}
 	s.registerRoutes()
 	return s
@@ -98,10 +121,12 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/shares", s.requireAuth(s.handleListShares))
 	s.mux.HandleFunc("DELETE /api/v1/shares/{share_id}", s.requireAuth(s.handleRevokeShare))
 
-	// Public share link routes (no bearer token required).
+	// Public HMAC-signed share link routes (no bearer token required).
 	s.mux.HandleFunc("GET /s/{token}", s.handleSharePage)
 	s.mux.HandleFunc("POST /s/{token}/unlock", s.handleShareUnlock)
 	s.mux.HandleFunc("GET /s/{token}/download", s.handleShareDownload)
+	s.mux.HandleFunc("GET /s/{token}/zip", s.handleShareZip)
+	s.mux.HandleFunc("POST /s/{token}/upload", s.handleShareUpload)
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
@@ -476,6 +501,10 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	meta, err := s.db.GetFileByID(r.Context(), fileID)
 	if err != nil || meta.IsDeleted {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
+		return
+	}
+	if isSystemSecretPath(meta.RelPath) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "file sistem atau kredensial tidak dapat diunduh", false)
 		return
 	}
 	f, info, err := s.store.OpenBlob(meta.RelPath)

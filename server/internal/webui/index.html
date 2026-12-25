@@ -602,6 +602,10 @@
       </select>
       <label for="share-pw">Password (opsional)</label>
       <input id="share-pw" type="password" placeholder="Kosongkan agar bisa diakses publik">
+      <label id="share-upload-wrap" class="hidden" style="display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer">
+        <input id="share-allow-upload" type="checkbox" style="width:18px;height:18px;min-height:18px">
+        <span>Izinkan penerima upload file (maks. 50 MB, tidak menimpa)</span>
+      </label>
       <div id="share-out" class="share-out hidden"></div>
       <div class="modal-foot">
         <button class="btn" id="share-close" type="button">Tutup</button>
@@ -838,7 +842,10 @@ function render() {
       rows.push(`<tr>
         <td><div class="name-cell">${iconFolder}<button class="folder-link" data-folder="${esc(next)}" type="button">${esc(name)}</button></div></td>
         <td class="size-cell">Folder</td>
-        <td class="actions-cell"><div class="row-actions"><button class="btn btn-sm" data-folder="${esc(next)}" type="button">Buka</button></div></td>
+        <td class="actions-cell"><div class="row-actions">
+          <button class="btn btn-sm" data-folder="${esc(next)}" type="button">Buka</button>
+          <button class="btn btn-sm btn-primary" onclick="openShareFolder('${esc(next)}')" type="button">Share</button>
+        </div></td>
       </tr>`);
     }
     for (const f of filesHere) {
@@ -881,7 +888,7 @@ function render() {
     thead.innerHTML = '<tr><th>File</th><th>Token</th><th>Download</th><th style="text-align:right">Aksi</th></tr>';
     const items = state.shares.filter(s => !q || s.rel_path.toLowerCase().includes(q));
     tbody.innerHTML = items.length ? items.map(s => `<tr>
-      <td><div class="name-cell">${iconLink}<span>${esc(s.rel_path)}</span>${s.has_password ? iconLock : ''}</div></td>
+      <td><div class="name-cell">${s.is_folder ? iconFolder : iconLink}<span>${esc(s.rel_path)}${s.is_folder ? (s.allow_upload ? ' (Folder · Upload)' : ' (Folder)') : ''}</span>${s.has_password ? iconLock : ''}</div></td>
       <td class="size-cell">${esc(s.token_prefix)}…</td>
       <td class="size-cell">${s.download_count}x</td>
       <td class="actions-cell"><div class="row-actions">
@@ -937,9 +944,20 @@ window.purgeFile = async id => {
 };
 
 window.openShare = (id, path) => {
-  state.shareTarget = id;
+  state.shareTarget = { file_id: id };
   $('share-file-name').textContent = path;
   $('share-pw').value = '';
+  $('share-allow-upload').checked = false;
+  $('share-upload-wrap').classList.add('hidden');
+  $('share-out').classList.add('hidden');
+  $('share-modal').classList.remove('hidden');
+};
+window.openShareFolder = path => {
+  state.shareTarget = { folder_path: path };
+  $('share-file-name').textContent = 'Folder: ' + path;
+  $('share-pw').value = '';
+  $('share-allow-upload').checked = false;
+  $('share-upload-wrap').classList.remove('hidden');
   $('share-out').classList.add('hidden');
   $('share-modal').classList.remove('hidden');
 };
@@ -949,14 +967,15 @@ $('share-modal').onclick = e => { if (e.target === $('share-modal')) closeShare(
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeShare(); });
 
 $('share-create').onclick = async () => {
+  const payload = Object.assign({}, state.shareTarget, {
+    expires_in_hours: parseInt($('share-exp').value, 10),
+    password: $('share-pw').value,
+    allow_upload: Boolean(state.shareTarget?.folder_path && $('share-allow-upload').checked),
+  });
   const res = await apiFetch('/api/v1/shares', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      file_id: state.shareTarget,
-      expires_in_hours: parseInt($('share-exp').value, 10),
-      password: $('share-pw').value,
-    }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) return toast('Gagal membuat share link.');
   const data = await res.json();

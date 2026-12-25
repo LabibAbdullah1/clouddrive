@@ -336,8 +336,10 @@ func TestWebCRUDQuotaAndShareLinks(t *testing.T) {
 	_ = json.NewDecoder(sr.Body).Decode(&shRes)
 	_ = sr.Body.Close()
 
-	// Public download works without auth
-	dl, err := client.Get(ts.URL + shRes.SharePath + "/download")
+	shBase, shQuery, _ := strings.Cut(shRes.SharePath, "?")
+
+	// Public download works without auth when signed
+	dl, err := client.Get(ts.URL + shBase + "/download?" + shQuery)
 	if err != nil || dl.StatusCode != http.StatusOK {
 		t.Fatalf("public share download failed: resp=%v err=%v", dl, err)
 	}
@@ -356,9 +358,10 @@ func TestWebCRUDQuotaAndShareLinks(t *testing.T) {
 	}
 	_ = json.NewDecoder(sr2.Body).Decode(&shPwRes)
 	_ = sr2.Body.Close()
+	shPwBase, shPwQuery, _ := strings.Cut(shPwRes.SharePath, "?")
 
 	// Direct download without password rejected with 401
-	unauthDL, _ := client.Get(ts.URL + shPwRes.SharePath + "/download")
+	unauthDL, _ := client.Get(ts.URL + shPwBase + "/download?" + shPwQuery)
 	_ = unauthDL.Body.Close()
 	if unauthDL.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 for protected share, got %d", unauthDL.StatusCode)
@@ -366,17 +369,114 @@ func TestWebCRUDQuotaAndShareLinks(t *testing.T) {
 
 	// Unlock with valid password succeeds
 	form := url.Values{"password": {"rahasia"}}
-	okUnlock, _ := client.Post(ts.URL+shPwRes.SharePath+"/unlock", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	okUnlock, _ := client.Post(ts.URL+shPwBase+"/unlock?"+shPwQuery, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
 	unlockBytes, _ := io.ReadAll(okUnlock.Body)
 	_ = okUnlock.Body.Close()
 	if okUnlock.StatusCode != http.StatusOK || string(unlockBytes) != "halo share" {
 		t.Fatalf("unlock failed: status=%d body=%q", okUnlock.StatusCode, unlockBytes)
 	}
 
+	// 4b. Tampered / unsigned share link is rejected with 403 Forbidden
+	unsignedPath, _, _ := strings.Cut(shRes.SharePath, "?")
+	forged, _ := client.Get(ts.URL + unsignedPath + "/download")
+	_ = forged.Body.Close()
+	if forged.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for unsigned share link, got %d", forged.StatusCode)
+	}
+
+	// 4c. Folder share link (signed) -> download .zip + block IDOR outside folder
+	fShBody := []byte(`{"folder_path":"docs","expires_in_hours":24}`)
+	fsr := doAuth(http.MethodPost, "/api/v1/shares", bytes.NewReader(fShBody), "application/json")
+	if fsr.StatusCode != http.StatusCreated {
+		t.Fatalf("create folder share status=%d", fsr.StatusCode)
+	}
+	var fShRes struct {
+		SharePath string `json:"share_path"`
+	}
+	_ = json.NewDecoder(fsr.Body).Decode(&fShRes)
+	_ = fsr.Body.Close()
+
+	zipPath, zipQuery, _ := strings.Cut(fShRes.SharePath, "?")
+	zipResp, err := client.Get(ts.URL + zipPath + "/zip?" + zipQuery)
+	if err != nil || zipResp.StatusCode != http.StatusOK {
+		t.Fatalf("folder zip failed: resp=%v err=%v", zipResp, err)
+	}
+	_ = zipResp.Body.Close()
+
+	// Upload file outside docs/ and verify folder share refuses it (IDOR guard)
+	var otherBuf bytes.Buffer
+	omw := multipart.NewWriter(&otherBuf)
+	_ = omw.WriteField("path", "private")
+	ofw, _ := omw.CreateFormFile("file", "secret.txt")
+	_, _ = ofw.Write([]byte("top secret"))
+	_ = omw.Close()
+	our := doAuth(http.MethodPost, "/api/v1/files/upload", &otherBuf, omw.FormDataContentType())
+	var oup struct {
+		FileID string `json:"file_id"`
+	}
+	_ = json.NewDecoder(our.Body).Decode(&oup)
+	_ = our.Body.Close()
+
+	idorResp, _ := client.Get(ts.URL + zipPath + "/download?" + zipQuery + "&file_id=" + oup.FileID)
+	_ = idorResp.Body.Close()
+	if idorResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 IDOR guard on folder share, got %d", idorResp.StatusCode)
+	}
+
+	// 4d. Folder share with allow_upload=false rejects public upload (403)
+	makeUploadBody := func(name, content string) (*bytes.Buffer, string) {
+		var b bytes.Buffer
+		w := multipart.NewWriter(&b)
+		part, _ := w.CreateFormFile("file", name)
+		_, _ = part.Write([]byte(content))
+		_ = w.Close()
+		return &b, w.FormDataContentType()
+	}
+	bDeny, ctDeny := makeUploadBody("drop.txt", "denied")
+	denyReq, _ := http.NewRequest(http.MethodPost, ts.URL+zipPath+"/upload?"+zipQuery, bDeny)
+	denyReq.Header.Set("Content-Type", ctDeny)
+	denyResp, _ := client.Do(denyReq)
+	_ = denyResp.Body.Close()
+	if denyResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 when allow_upload=false, got %d", denyResp.StatusCode)
+	}
+
+	// 4e. Folder share with allow_upload=true accepts upload and avoids overwrite (drop (1).txt)
+	dropBody := []byte(`{"folder_path":"docs","expires_in_hours":24,"allow_upload":true}`)
+	dsr := doAuth(http.MethodPost, "/api/v1/shares", bytes.NewReader(dropBody), "application/json")
+	var dShRes struct {
+		SharePath string `json:"share_path"`
+	}
+	_ = json.NewDecoder(dsr.Body).Decode(&dShRes)
+	_ = dsr.Body.Close()
+	dBase, dQuery, _ := strings.Cut(dShRes.SharePath, "?")
+
+	for i := 0; i < 2; i++ {
+		ub, uct := makeUploadBody("drop.txt", fmt.Sprintf("payload-%d", i))
+		ureq, _ := http.NewRequest(http.MethodPost, ts.URL+dBase+"/upload?"+dQuery, ub)
+		ureq.Header.Set("Content-Type", uct)
+		ureq.Header.Set("Accept", "application/json")
+		uresp, err := client.Do(ureq)
+		if err != nil || uresp.StatusCode != http.StatusCreated {
+			t.Fatalf("public drop upload %d failed: resp=%v err=%v", i, uresp, err)
+		}
+		var out struct {
+			RelPath string `json:"rel_path"`
+		}
+		_ = json.NewDecoder(uresp.Body).Decode(&out)
+		_ = uresp.Body.Close()
+		if i == 0 && out.RelPath != "docs/drop.txt" {
+			t.Fatalf("expected docs/drop.txt, got %q", out.RelPath)
+		}
+		if i == 1 && out.RelPath != "docs/drop (1).txt" {
+			t.Fatalf("expected anti-overwrite docs/drop (1).txt, got %q", out.RelPath)
+		}
+	}
+
 	// 5. Revoke share -> 404
 	rev := doAuth(http.MethodDelete, "/api/v1/shares/"+shRes.ShareID, nil, "")
 	_ = rev.Body.Close()
-	afterRev, _ := client.Get(ts.URL + shRes.SharePath + "/download")
+	afterRev, _ := client.Get(ts.URL + shBase + "/download?" + shQuery)
 	_ = afterRev.Body.Close()
 	if afterRev.StatusCode != http.StatusNotFound {
 		t.Fatalf("expected 404 after revoke, got %d", afterRev.StatusCode)
@@ -422,5 +522,30 @@ func TestRealClientIPAndShareBruteForceLockout(t *testing.T) {
 	rl.reset("ip1")
 	if ok, _ := rl.check("ip1"); !ok {
 		t.Fatal("expected reset to clear lockout")
+	}
+
+	// System & secret files are always hidden/blocked
+	secrets := []string{
+		".share_secret",
+		"clouddrive.db",
+		"sub/clouddrive.db-wal",
+		".env",
+		".env.production",
+		"certs/server.key",
+		"certs/ca.pem",
+		"pc/token.dpapi",
+		".clouddrive-state.db",
+		"server.log",
+	}
+	for _, p := range secrets {
+		if !isSystemSecretPath(p) {
+			t.Errorf("expected %q to be blocked as system/secret file", p)
+		}
+	}
+	allowed := []string{"docs/report.pdf", "photos/env.jpg", "notes/todo.txt", "data/keynote.pptx"}
+	for _, p := range allowed {
+		if isSystemSecretPath(p) {
+			t.Errorf("expected %q to be allowed", p)
+		}
 	}
 }
