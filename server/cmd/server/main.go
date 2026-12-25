@@ -2,13 +2,22 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/sha256"
+	"encoding/hex"
+	"flag"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
+
+	"clouddrive/server/internal/api"
+	"clouddrive/server/internal/db"
+	"clouddrive/server/internal/storage"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func main() {
@@ -22,40 +31,83 @@ func main() {
 
 	switch cmd {
 	case "serve":
-		runServe()
+		runServe(os.Args[2:])
+	case "init-user":
+		runInitUser(os.Args[2:])
 	case "reindex":
-		slog.Info("reindex command placeholder — implemented in M1")
+		runReindex(os.Args[2:])
 	default:
 		slog.Error("unknown command", "command", cmd)
 		os.Exit(2)
 	}
 }
 
-func runServe() {
-	addr := ":8080"
-	if v := os.Getenv("CLOUDDRIVE_ADDR"); v != "" {
-		addr = v
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func runServe(args []string) {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	addr := fs.String("addr", envOr("CLOUDDRIVE_ADDR", ":8080"), "HTTP listen address")
+	dataDir := fs.String("data-dir", envOr("CLOUDDRIVE_DATA_DIR", "./clouddrive_data"), "storage root directory")
+	dbPath := fs.String("db", envOr("CLOUDDRIVE_DB_PATH", ""), "SQLite database path (default <data-dir>/clouddrive.db)")
+	_ = fs.Parse(args)
+
+	if *dbPath == "" {
+		*dbPath = filepath.Join(*dataDir, "clouddrive.db")
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ready", "db": "pending_m1", "storage": "pending_m1"})
-	})
+	store, err := db.Open(*dbPath)
+	if err != nil {
+		slog.Error("failed to open database", "err", err)
+		os.Exit(1)
+	}
+	defer func() { _ = store.Close() }()
+
+	blobs := storage.NewLocalStore(*dataDir)
+	if err := blobs.EnsureDirs(); err != nil {
+		slog.Error("failed to initialize storage dirs", "err", err)
+		os.Exit(1)
+	}
+
+	cfg := api.DefaultConfig()
+	apiSrv := api.NewServer(store, blobs, cfg)
 
 	srv := &http.Server{
-		Addr:              addr,
-		Handler:           mux,
+		Addr:              *addr,
+		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Background orphan-chunk sweeper.
 	go func() {
-		slog.Info("clouddrive-server listening", "addr", addr)
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if removed, err := blobs.SweepExpiredChunks(cfg.ChunkTTL); err != nil {
+					slog.Warn("chunk sweep failed", "err", err)
+				} else if removed > 0 {
+					slog.Info("swept expired chunk sessions", "removed", removed)
+				}
+				if ids, err := store.ExpireUploadSessions(ctx, time.Now().UTC()); err == nil && len(ids) > 0 {
+					slog.Info("expired upload sessions in db", "count", len(ids))
+				}
+			}
+		}
+	}()
+
+	go func() {
+		slog.Info("clouddrive-server listening", "addr", *addr, "data_dir", *dataDir, "db", *dbPath)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("server exited unexpectedly", "err", err)
 			os.Exit(1)
@@ -72,8 +124,92 @@ func runServe() {
 	}
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+func runInitUser(args []string) {
+	fs := flag.NewFlagSet("init-user", flag.ExitOnError)
+	dataDir := fs.String("data-dir", envOr("CLOUDDRIVE_DATA_DIR", "./clouddrive_data"), "storage root directory")
+	dbPath := fs.String("db", envOr("CLOUDDRIVE_DB_PATH", ""), "SQLite database path")
+	username := fs.String("username", "", "username")
+	password := fs.String("password", "", "password")
+	_ = fs.Parse(args)
+
+	if *username == "" || *password == "" {
+		slog.Error("username and password are required")
+		os.Exit(2)
+	}
+	if *dbPath == "" {
+		*dbPath = filepath.Join(*dataDir, "clouddrive.db")
+	}
+
+	store, err := db.Open(*dbPath)
+	if err != nil {
+		slog.Error("failed to open database", "err", err)
+		os.Exit(1)
+	}
+	defer func() { _ = store.Close() }()
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(*password), 12)
+	if err != nil {
+		slog.Error("failed to hash password", "err", err)
+		os.Exit(1)
+	}
+
+	u, err := store.CreateUser(context.Background(), *username, string(hash))
+	if err != nil {
+		slog.Error("failed to create user", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("user created", "user_id", u.UserID, "username", u.Username)
+}
+
+func runReindex(args []string) {
+	fs := flag.NewFlagSet("reindex", flag.ExitOnError)
+	dataDir := fs.String("data-dir", envOr("CLOUDDRIVE_DATA_DIR", "./clouddrive_data"), "storage root directory")
+	dbPath := fs.String("db", envOr("CLOUDDRIVE_DB_PATH", ""), "SQLite database path")
+	_ = fs.Parse(args)
+
+	if *dbPath == "" {
+		*dbPath = filepath.Join(*dataDir, "clouddrive.db")
+	}
+
+	store, err := db.Open(*dbPath)
+	if err != nil {
+		slog.Error("failed to open database", "err", err)
+		os.Exit(1)
+	}
+	defer func() { _ = store.Close() }()
+
+	blobs := storage.NewLocalStore(*dataDir)
+	if err := blobs.EnsureDirs(); err != nil {
+		slog.Error("failed to ensure dirs", "err", err)
+		os.Exit(1)
+	}
+
+	ctx := context.Background()
+	indexed := 0
+	err = blobs.WalkBlobs(func(relPath string, info os.FileInfo) error {
+		if _, err := store.GetActiveFileByPath(ctx, relPath); err == nil {
+			return nil
+		}
+		f, _, err := blobs.OpenBlob(relPath)
+		if err != nil {
+			return err
+		}
+		h := sha256.New()
+		n, err := io.Copy(h, f)
+		_ = f.Close()
+		if err != nil {
+			return err
+		}
+		if _, err := store.UpsertFileTx(ctx, relPath, n, hex.EncodeToString(h.Sum(nil)), 0, "system_reindex"); err != nil {
+			slog.Warn("reindex skipped file", "path", relPath, "err", err)
+			return nil
+		}
+		indexed++
+		return nil
+	})
+	if err != nil {
+		slog.Error("reindex failed", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("reindex complete", "indexed", indexed)
 }

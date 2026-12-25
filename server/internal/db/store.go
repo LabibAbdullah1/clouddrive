@@ -1,0 +1,695 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"clouddrive/shared/contract"
+	"clouddrive/shared/pathsanitize"
+)
+
+var (
+	ErrNotFound        = errors.New("not found")
+	ErrVersionConflict = errors.New("version conflict")
+	ErrCaseCollision   = errors.New("case-insensitive path collision")
+	ErrAlreadyExists   = errors.New("already exists")
+)
+
+type User struct {
+	UserID       string
+	Username     string
+	PasswordHash string
+	CreatedAt    time.Time
+}
+
+type Device struct {
+	ClientID     string
+	UserID       string
+	DeviceName   string
+	APIKeyPrefix string
+	APIKeyHash   string
+	RevokedAt    *time.Time
+	CreatedAt    time.Time
+	LastSeenAt   *time.Time
+}
+
+type FileRecord struct {
+	FileID       string
+	RelPath      string
+	RelPathLower string
+	SizeBytes    int64
+	SHA256Hash   string
+	Version      int64
+	IsDeleted    bool
+	DeletedAt    *time.Time
+	PurgeAfter   *time.Time
+	UpdatedAt    time.Time
+}
+
+type UploadSession struct {
+	UploadID       string
+	ClientID       string
+	RelPath        string
+	ExpectedSize   int64
+	ExpectedSHA256 string
+	BaseVersion    int64
+	ChunkSize      int64
+	IdempotencyKey string
+	Status         string
+	ExpiresAt      time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type UpsertResult struct {
+	File FileRecord
+	Seq  int64
+}
+
+func (s *Store) CreateUser(ctx context.Context, username, passwordHash string) (User, error) {
+	now := time.Now().UTC()
+	u := User{
+		UserID:       newID("u"),
+		Username:     username,
+		PasswordHash: passwordHash,
+		CreatedAt:    now,
+	}
+	_, err := s.sql.ExecContext(ctx,
+		`INSERT INTO users (user_id, username, password_hash, created_at) VALUES (?, ?, ?, ?)`,
+		u.UserID, u.Username, u.PasswordHash, now.Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return User{}, err
+	}
+	return u, nil
+}
+
+func (s *Store) GetUserByUsername(ctx context.Context, username string) (User, error) {
+	var u User
+	var created string
+	err := s.sql.QueryRowContext(ctx,
+		`SELECT user_id, username, password_hash, created_at FROM users WHERE username = ?`,
+		username,
+	).Scan(&u.UserID, &u.Username, &u.PasswordHash, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	u.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	return u, nil
+}
+
+func (s *Store) UpsertDevice(ctx context.Context, d Device) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := s.sql.ExecContext(ctx, `
+		INSERT INTO devices (client_id, user_id, device_name, api_key_prefix, api_key_hash, revoked_at, created_at, last_seen_at)
+		VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
+		ON CONFLICT(client_id) DO UPDATE SET
+			user_id = excluded.user_id,
+			device_name = excluded.device_name,
+			api_key_prefix = excluded.api_key_prefix,
+			api_key_hash = excluded.api_key_hash,
+			revoked_at = NULL,
+			last_seen_at = excluded.last_seen_at
+	`, d.ClientID, d.UserID, d.DeviceName, d.APIKeyPrefix, d.APIKeyHash, now, now)
+	return err
+}
+
+func (s *Store) GetActiveDeviceByKeyHash(ctx context.Context, keyHash string) (Device, error) {
+	var d Device
+	var created string
+	var revoked, lastSeen sql.NullString
+	err := s.sql.QueryRowContext(ctx, `
+		SELECT client_id, user_id, device_name, api_key_prefix, api_key_hash, revoked_at, created_at, last_seen_at
+		FROM devices
+		WHERE api_key_hash = ? AND revoked_at IS NULL
+	`, keyHash).Scan(&d.ClientID, &d.UserID, &d.DeviceName, &d.APIKeyPrefix, &d.APIKeyHash, &revoked, &created, &lastSeen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Device{}, ErrNotFound
+	}
+	if err != nil {
+		return Device{}, err
+	}
+	d.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	if lastSeen.Valid {
+		t, _ := time.Parse(time.RFC3339Nano, lastSeen.String)
+		d.LastSeenAt = &t
+	}
+	return d, nil
+}
+
+func (s *Store) TouchDeviceLastSeen(ctx context.Context, clientID string) error {
+	_, err := s.sql.ExecContext(ctx,
+		`UPDATE devices SET last_seen_at = ? WHERE client_id = ?`,
+		nowRFC3339(), clientID,
+	)
+	return err
+}
+
+func (s *Store) RevokeDevice(ctx context.Context, clientID, userID string) error {
+	res, err := s.sql.ExecContext(ctx,
+		`UPDATE devices SET revoked_at = ? WHERE client_id = ? AND user_id = ? AND revoked_at IS NULL`,
+		nowRFC3339(), clientID, userID,
+	)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) GetActiveFileByPath(ctx context.Context, relPath string) (FileRecord, error) {
+	return s.scanFileRow(s.sql.QueryRowContext(ctx, `
+		SELECT file_id, rel_path, rel_path_lower, size_bytes, sha256_hash, version, is_deleted, deleted_at, purge_after, updated_at
+		FROM files
+		WHERE rel_path = ? AND is_deleted = 0
+	`, relPath))
+}
+
+func (s *Store) GetFileByID(ctx context.Context, fileID string) (FileRecord, error) {
+	return s.scanFileRow(s.sql.QueryRowContext(ctx, `
+		SELECT file_id, rel_path, rel_path_lower, size_bytes, sha256_hash, version, is_deleted, deleted_at, purge_after, updated_at
+		FROM files
+		WHERE file_id = ?
+	`, fileID))
+}
+
+func (s *Store) GetActiveFileBySHA256(ctx context.Context, sha256Hex string) (FileRecord, error) {
+	return s.scanFileRow(s.sql.QueryRowContext(ctx, `
+		SELECT file_id, rel_path, rel_path_lower, size_bytes, sha256_hash, version, is_deleted, deleted_at, purge_after, updated_at
+		FROM files
+		WHERE sha256_hash = ? AND is_deleted = 0
+		LIMIT 1
+	`, sha256Hex))
+}
+
+func (s *Store) CheckCaseCollision(ctx context.Context, relPath, excludeFileID string) error {
+	lower := pathsanitize.LowerKey(relPath)
+	var existingID, existingPath string
+	err := s.sql.QueryRowContext(ctx, `
+		SELECT file_id, rel_path FROM files
+		WHERE rel_path_lower = ? AND is_deleted = 0
+		LIMIT 1
+	`, lower).Scan(&existingID, &existingPath)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if existingID != excludeFileID && existingPath != relPath {
+		return fmt.Errorf("%w: %q conflicts with %q", ErrCaseCollision, relPath, existingPath)
+	}
+	return nil
+}
+
+// UpsertFileTx inserts or updates a file with optimistic concurrency checking
+// on baseVersion and appends a monotonic change_log entry in the same tx.
+func (s *Store) UpsertFileTx(ctx context.Context, relPath string, sizeBytes int64, sha256Hex string, baseVersion int64, originClientID string) (UpsertResult, error) {
+	tx, err := s.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return UpsertResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	lower := pathsanitize.LowerKey(relPath)
+	var existing FileRecord
+	var updatedStr string
+	err = tx.QueryRowContext(ctx, `
+		SELECT file_id, rel_path, rel_path_lower, size_bytes, sha256_hash, version, updated_at
+		FROM files
+		WHERE rel_path = ? AND is_deleted = 0
+	`, relPath).Scan(&existing.FileID, &existing.RelPath, &existing.RelPathLower, &existing.SizeBytes, &existing.SHA256Hash, &existing.Version, &updatedStr)
+
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339Nano)
+
+	var out FileRecord
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if baseVersion != 0 {
+			return UpsertResult{}, fmt.Errorf("%w: expected base_version 0 for new file, got %d", ErrVersionConflict, baseVersion)
+		}
+		var collPath string
+		collErr := tx.QueryRowContext(ctx, `SELECT rel_path FROM files WHERE rel_path_lower = ? AND is_deleted = 0 LIMIT 1`, lower).Scan(&collPath)
+		if collErr == nil && collPath != relPath {
+			return UpsertResult{}, fmt.Errorf("%w: %q conflicts with %q", ErrCaseCollision, relPath, collPath)
+		}
+		if collErr != nil && !errors.Is(collErr, sql.ErrNoRows) {
+			return UpsertResult{}, collErr
+		}
+
+		out = FileRecord{
+			FileID:       newID("f"),
+			RelPath:      relPath,
+			RelPathLower: lower,
+			SizeBytes:    sizeBytes,
+			SHA256Hash:   sha256Hex,
+			Version:      1,
+			IsDeleted:    false,
+			UpdatedAt:    now,
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO files (file_id, rel_path, rel_path_lower, size_bytes, sha256_hash, version, is_deleted, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+		`, out.FileID, out.RelPath, out.RelPathLower, out.SizeBytes, out.SHA256Hash, out.Version, nowStr); err != nil {
+			return UpsertResult{}, err
+		}
+
+	case err != nil:
+		return UpsertResult{}, err
+
+	default:
+		if baseVersion != existing.Version {
+			return UpsertResult{}, fmt.Errorf("%w: server version is %d, client base_version is %d", ErrVersionConflict, existing.Version, baseVersion)
+		}
+		out = FileRecord{
+			FileID:       existing.FileID,
+			RelPath:      relPath,
+			RelPathLower: lower,
+			SizeBytes:    sizeBytes,
+			SHA256Hash:   sha256Hex,
+			Version:      existing.Version + 1,
+			IsDeleted:    false,
+			UpdatedAt:    now,
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE files
+			SET size_bytes = ?, sha256_hash = ?, version = ?, updated_at = ?
+			WHERE file_id = ?
+		`, out.SizeBytes, out.SHA256Hash, out.Version, nowStr, out.FileID); err != nil {
+			return UpsertResult{}, err
+		}
+	}
+
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO change_log (file_id, event_type, rel_path, size_bytes, sha256_hash, version, origin_client_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, out.FileID, string(contract.EventUpsert), out.RelPath, out.SizeBytes, out.SHA256Hash, out.Version, originClientID, nowStr)
+	if err != nil {
+		return UpsertResult{}, err
+	}
+	seq, err := res.LastInsertId()
+	if err != nil {
+		return UpsertResult{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return UpsertResult{}, err
+	}
+	return UpsertResult{File: out, Seq: seq}, nil
+}
+
+func (s *Store) RenameFileTx(ctx context.Context, fileID, newRelPath string, baseVersion int64, originClientID string) (UpsertResult, error) {
+	tx, err := s.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return UpsertResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var f FileRecord
+	var updatedStr string
+	err = tx.QueryRowContext(ctx, `
+		SELECT file_id, rel_path, rel_path_lower, size_bytes, sha256_hash, version, is_deleted, updated_at
+		FROM files
+		WHERE file_id = ? AND is_deleted = 0
+	`, fileID).Scan(&f.FileID, &f.RelPath, &f.RelPathLower, &f.SizeBytes, &f.SHA256Hash, &f.Version, &f.IsDeleted, &updatedStr)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UpsertResult{}, ErrNotFound
+	}
+	if err != nil {
+		return UpsertResult{}, err
+	}
+	if f.Version != baseVersion {
+		return UpsertResult{}, fmt.Errorf("%w: server version is %d, client base_version is %d", ErrVersionConflict, f.Version, baseVersion)
+	}
+
+	newLower := pathsanitize.LowerKey(newRelPath)
+	var conflictID, conflictPath string
+	collErr := tx.QueryRowContext(ctx, `
+		SELECT file_id, rel_path FROM files
+		WHERE rel_path_lower = ? AND is_deleted = 0 AND file_id != ?
+		LIMIT 1
+	`, newLower, fileID).Scan(&conflictID, &conflictPath)
+	if collErr == nil {
+		if conflictPath == newRelPath {
+			return UpsertResult{}, ErrAlreadyExists
+		}
+		return UpsertResult{}, fmt.Errorf("%w: %q conflicts with %q", ErrCaseCollision, newRelPath, conflictPath)
+	}
+	if !errors.Is(collErr, sql.ErrNoRows) {
+		return UpsertResult{}, collErr
+	}
+
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339Nano)
+	f.RelPath = newRelPath
+	f.RelPathLower = newLower
+	f.Version++
+	f.UpdatedAt = now
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE files SET rel_path = ?, rel_path_lower = ?, version = ?, updated_at = ?
+		WHERE file_id = ?
+	`, f.RelPath, f.RelPathLower, f.Version, nowStr, f.FileID); err != nil {
+		return UpsertResult{}, err
+	}
+
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO change_log (file_id, event_type, rel_path, size_bytes, sha256_hash, version, origin_client_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, f.FileID, string(contract.EventRename), f.RelPath, f.SizeBytes, f.SHA256Hash, f.Version, originClientID, nowStr)
+	if err != nil {
+		return UpsertResult{}, err
+	}
+	seq, err := res.LastInsertId()
+	if err != nil {
+		return UpsertResult{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return UpsertResult{}, err
+	}
+	return UpsertResult{File: f, Seq: seq}, nil
+}
+
+func (s *Store) SoftDeleteFileTx(ctx context.Context, fileID string, baseVersion int64, retentionDays int, originClientID string) (UpsertResult, error) {
+	tx, err := s.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return UpsertResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var f FileRecord
+	var updatedStr string
+	err = tx.QueryRowContext(ctx, `
+		SELECT file_id, rel_path, rel_path_lower, size_bytes, sha256_hash, version, updated_at
+		FROM files
+		WHERE file_id = ? AND is_deleted = 0
+	`, fileID).Scan(&f.FileID, &f.RelPath, &f.RelPathLower, &f.SizeBytes, &f.SHA256Hash, &f.Version, &updatedStr)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UpsertResult{}, ErrNotFound
+	}
+	if err != nil {
+		return UpsertResult{}, err
+	}
+	if baseVersion > 0 && f.Version != baseVersion {
+		return UpsertResult{}, fmt.Errorf("%w: server version is %d, client base_version is %d", ErrVersionConflict, f.Version, baseVersion)
+	}
+
+	now := time.Now().UTC()
+	purge := now.Add(time.Duration(retentionDays) * 24 * time.Hour)
+	nowStr := now.Format(time.RFC3339Nano)
+	purgeStr := purge.Format(time.RFC3339Nano)
+	f.Version++
+	f.IsDeleted = true
+	f.DeletedAt = &now
+	f.PurgeAfter = &purge
+	f.UpdatedAt = now
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE files SET is_deleted = 1, deleted_at = ?, purge_after = ?, version = ?, updated_at = ?
+		WHERE file_id = ?
+	`, nowStr, purgeStr, f.Version, nowStr, f.FileID); err != nil {
+		return UpsertResult{}, err
+	}
+
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO change_log (file_id, event_type, rel_path, size_bytes, sha256_hash, version, origin_client_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, f.FileID, string(contract.EventDelete), f.RelPath, f.SizeBytes, f.SHA256Hash, f.Version, originClientID, nowStr)
+	if err != nil {
+		return UpsertResult{}, err
+	}
+	seq, err := res.LastInsertId()
+	if err != nil {
+		return UpsertResult{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return UpsertResult{}, err
+	}
+	return UpsertResult{File: f, Seq: seq}, nil
+}
+
+func (s *Store) RestoreFileTx(ctx context.Context, fileID, originClientID string) (UpsertResult, error) {
+	tx, err := s.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return UpsertResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var f FileRecord
+	var updatedStr string
+	err = tx.QueryRowContext(ctx, `
+		SELECT file_id, rel_path, rel_path_lower, size_bytes, sha256_hash, version, updated_at
+		FROM files
+		WHERE file_id = ? AND is_deleted = 1
+	`, fileID).Scan(&f.FileID, &f.RelPath, &f.RelPathLower, &f.SizeBytes, &f.SHA256Hash, &f.Version, &updatedStr)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UpsertResult{}, ErrNotFound
+	}
+	if err != nil {
+		return UpsertResult{}, err
+	}
+
+	var collPath string
+	collErr := tx.QueryRowContext(ctx, `SELECT rel_path FROM files WHERE rel_path_lower = ? AND is_deleted = 0 LIMIT 1`, f.RelPathLower).Scan(&collPath)
+	if collErr == nil {
+		if collPath == f.RelPath {
+			return UpsertResult{}, ErrAlreadyExists
+		}
+		return UpsertResult{}, fmt.Errorf("%w: %q conflicts with %q", ErrCaseCollision, f.RelPath, collPath)
+	}
+	if !errors.Is(collErr, sql.ErrNoRows) {
+		return UpsertResult{}, collErr
+	}
+
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339Nano)
+	f.Version++
+	f.IsDeleted = false
+	f.DeletedAt = nil
+	f.PurgeAfter = nil
+	f.UpdatedAt = now
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE files SET is_deleted = 0, deleted_at = NULL, purge_after = NULL, version = ?, updated_at = ?
+		WHERE file_id = ?
+	`, f.Version, nowStr, f.FileID); err != nil {
+		return UpsertResult{}, err
+	}
+
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO change_log (file_id, event_type, rel_path, size_bytes, sha256_hash, version, origin_client_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, f.FileID, string(contract.EventUpsert), f.RelPath, f.SizeBytes, f.SHA256Hash, f.Version, originClientID, nowStr)
+	if err != nil {
+		return UpsertResult{}, err
+	}
+	seq, err := res.LastInsertId()
+	if err != nil {
+		return UpsertResult{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return UpsertResult{}, err
+	}
+	return UpsertResult{File: f, Seq: seq}, nil
+}
+
+func (s *Store) ListManifest(ctx context.Context, cursor int64, limit int) (contract.ManifestResponse, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+
+	rows, err := s.sql.QueryContext(ctx, `
+		SELECT seq, file_id, event_type, rel_path, size_bytes, sha256_hash, version, origin_client_id, created_at
+		FROM change_log
+		WHERE seq > ?
+		ORDER BY seq ASC
+		LIMIT ?
+	`, cursor, limit+1)
+	if err != nil {
+		return contract.ManifestResponse{}, err
+	}
+	defer rows.Close()
+
+	events := make([]contract.ManifestEvent, 0)
+	for rows.Next() {
+		var ev contract.ManifestEvent
+		var eventType, createdStr string
+		if err := rows.Scan(&ev.Seq, &ev.FileID, &eventType, &ev.RelPath, &ev.SizeBytes, &ev.SHA256Hash, &ev.Version, &ev.OriginClientID, &createdStr); err != nil {
+			return contract.ManifestResponse{}, err
+		}
+		ev.EventType = contract.EventType(eventType)
+		ev.UpdatedAt, _ = time.Parse(time.RFC3339Nano, createdStr)
+		events = append(events, ev)
+	}
+	if err := rows.Err(); err != nil {
+		return contract.ManifestResponse{}, err
+	}
+
+	hasMore := len(events) > limit
+	if hasMore {
+		events = events[:limit]
+	}
+	nextCursor := cursor
+	if len(events) > 0 {
+		nextCursor = events[len(events)-1].Seq
+	}
+	return contract.ManifestResponse{
+		Events:     events,
+		NextCursor: nextCursor,
+		HasMore:    hasMore,
+	}, nil
+}
+
+func (s *Store) CreateUploadSession(ctx context.Context, u UploadSession) (UploadSession, error) {
+	now := time.Now().UTC()
+	if u.UploadID == "" {
+		u.UploadID = newID("up")
+	}
+	if u.Status == "" {
+		u.Status = "in_progress"
+	}
+	u.CreatedAt = now
+	u.UpdatedAt = now
+
+	var idem sql.NullString
+	if u.IdempotencyKey != "" {
+		idem = sql.NullString{String: u.IdempotencyKey, Valid: true}
+	}
+
+	_, err := s.sql.ExecContext(ctx, `
+		INSERT INTO upload_sessions (
+			upload_id, client_id, rel_path, expected_size, expected_sha256,
+			base_version, chunk_size, idempotency_key, status, expires_at, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, u.UploadID, u.ClientID, u.RelPath, u.ExpectedSize, u.ExpectedSHA256,
+		u.BaseVersion, u.ChunkSize, idem, u.Status,
+		u.ExpiresAt.UTC().Format(time.RFC3339Nano),
+		now.Format(time.RFC3339Nano),
+		now.Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return UploadSession{}, err
+	}
+	return u, nil
+}
+
+func (s *Store) GetUploadSession(ctx context.Context, uploadID string) (UploadSession, error) {
+	return s.scanUploadRow(s.sql.QueryRowContext(ctx, `
+		SELECT upload_id, client_id, rel_path, expected_size, expected_sha256,
+			base_version, chunk_size, idempotency_key, status, expires_at, created_at, updated_at
+		FROM upload_sessions
+		WHERE upload_id = ?
+	`, uploadID))
+}
+
+func (s *Store) GetUploadSessionByIdempotency(ctx context.Context, clientID, key string) (UploadSession, error) {
+	return s.scanUploadRow(s.sql.QueryRowContext(ctx, `
+		SELECT upload_id, client_id, rel_path, expected_size, expected_sha256,
+			base_version, chunk_size, idempotency_key, status, expires_at, created_at, updated_at
+		FROM upload_sessions
+		WHERE client_id = ? AND idempotency_key = ?
+	`, clientID, key))
+}
+
+func (s *Store) UpdateUploadStatus(ctx context.Context, uploadID, status string) error {
+	res, err := s.sql.ExecContext(ctx,
+		`UPDATE upload_sessions SET status = ?, updated_at = ? WHERE upload_id = ?`,
+		status, nowRFC3339(), uploadID,
+	)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) ExpireUploadSessions(ctx context.Context, now time.Time) ([]string, error) {
+	rows, err := s.sql.QueryContext(ctx, `
+		SELECT upload_id FROM upload_sessions
+		WHERE status = 'in_progress' AND expires_at < ?
+	`, now.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		_ = s.UpdateUploadStatus(ctx, id, "expired")
+	}
+	return ids, nil
+}
+
+func (s *Store) scanFileRow(row *sql.Row) (FileRecord, error) {
+	var f FileRecord
+	var isDel int
+	var deletedAt, purgeAfter sql.NullString
+	var updated string
+	err := row.Scan(&f.FileID, &f.RelPath, &f.RelPathLower, &f.SizeBytes, &f.SHA256Hash, &f.Version, &isDel, &deletedAt, &purgeAfter, &updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return FileRecord{}, ErrNotFound
+	}
+	if err != nil {
+		return FileRecord{}, err
+	}
+	f.IsDeleted = isDel == 1
+	if deletedAt.Valid {
+		t, _ := time.Parse(time.RFC3339Nano, deletedAt.String)
+		f.DeletedAt = &t
+	}
+	if purgeAfter.Valid {
+		t, _ := time.Parse(time.RFC3339Nano, purgeAfter.String)
+		f.PurgeAfter = &t
+	}
+	f.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
+	return f, nil
+}
+
+func (s *Store) scanUploadRow(row *sql.Row) (UploadSession, error) {
+	var u UploadSession
+	var idem sql.NullString
+	var expires, created, updated string
+	err := row.Scan(&u.UploadID, &u.ClientID, &u.RelPath, &u.ExpectedSize, &u.ExpectedSHA256,
+		&u.BaseVersion, &u.ChunkSize, &idem, &u.Status, &expires, &created, &updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UploadSession{}, ErrNotFound
+	}
+	if err != nil {
+		return UploadSession{}, err
+	}
+	if idem.Valid {
+		u.IdempotencyKey = idem.String
+	}
+	u.ExpiresAt, _ = time.Parse(time.RFC3339Nano, expires)
+	u.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	u.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
+	return u, nil
+}
