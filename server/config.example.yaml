@@ -1,0 +1,20 @@
+server:
+  addr: ":8080"
+  log_level: "info"
+  log_format: "json"
+
+storage:
+  root_dir: "./clouddrive_data"
+  chunks_dir: "./clouddrive_data/.chunks"
+  chunk_ttl_hours: 24
+  trash_retention_days: 30
+
+database:
+  driver: "sqlite"
+  path: "./clouddrive_data/clouddrive.db"
+
+limits:
+  default_chunk_bytes: 4194304 # 4 MiB
+  max_chunk_bytes: 10485760    # 10 MiB
+  max_file_bytes: 10737418240  # 10 GiB
+  login_rate_per_minute: 10

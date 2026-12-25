@@ -1,0 +1,17 @@
+{
+  "server_url": "https://drive.example.com",
+  "client_id": "",
+  "sync_dir": "C:\\Users\\YourName\\CloudDrive",
+  "poll_interval_seconds": 30,
+  "debounce_ms": 800,
+  "chunk_size_bytes": 4194304,
+  "max_parallel_chunks": 2,
+  "safety_guard": {
+    "max_delete_percent": 20,
+    "max_delete_count": 100
+  },
+  "rate_limit": {
+    "upload_kbps": 0,
+    "download_kbps": 0
+  }
+}

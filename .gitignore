@@ -1,0 +1,26 @@
+# Binaries & build outputs
+bin/
+dist/
+*.exe
+*.out
+*.test
+
+# Local runtime state & storage data
+clouddrive_data/
+.chunks/
+*.db
+*.db-shm
+*.db-wal
+config.yaml
+config.json
+!config.example.yaml
+!config.example.json
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.tmp
+~$*
