@@ -84,7 +84,7 @@ func runServe(args []string) {
 	apiHandler := apiSrv.Handler()
 	uiHandler := webui.Handler()
 	rootMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" || r.URL.Path == "/index.html" || strings.HasPrefix(r.URL.Path, "/static/") {
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" || strings.HasPrefix(r.URL.Path, "/assets/") {
 			uiHandler.ServeHTTP(w, r)
 			return
 		}
