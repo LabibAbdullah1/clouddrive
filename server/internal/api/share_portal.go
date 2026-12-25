@@ -118,13 +118,13 @@ func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = fmt.Fprintf(w, sharePortalHTML,
 		html.EscapeString(filepath.Base(sh.RelPath)),
-		html.EscapeString(token),
-		html.EscapeString(qs),
+		token,
+		qs,
 		sh.IsFolder,
-		html.EscapeString(sh.Permission),
-		html.EscapeString(filepath.Base(sh.RelPath)),
-		html.EscapeString(sh.FileID),
-		html.EscapeString(sh.RelPath),
+		sh.Permission,
+		filepath.Base(sh.RelPath),
+		sh.FileID,
+		sh.RelPath,
 		sh.SizeBytes,
 	)
 }

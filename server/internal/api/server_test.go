@@ -440,6 +440,23 @@ func TestWebCRUDQuotaAndShareLinks(t *testing.T) {
 		t.Fatalf("editor save failed: status=%d", putEdResp.StatusCode)
 	}
 
+	// Verify rendered share portal HTML does NOT HTML-escape "&sig=" inside JS CFG
+	pageResp, err := client.Get(ts.URL + eBase + "?" + eQuery)
+	if err != nil || pageResp.StatusCode != http.StatusOK {
+		t.Fatalf("share portal page failed: resp=%v err=%v", pageResp, err)
+	}
+	pageBytes, _ := io.ReadAll(pageResp.Body)
+	_ = pageResp.Body.Close()
+	if bytes.Contains(pageBytes, []byte("&amp;sig=")) {
+		t.Fatal("regression: share portal JS CFG escaped '&sig=' into '&amp;sig='")
+	}
+	// Verify /data endpoint succeeds with the exact query string
+	dataResp, err := client.Get(ts.URL + eBase + "/data?" + eQuery)
+	if err != nil || dataResp.StatusCode != http.StatusOK {
+		t.Fatalf("share /data failed: resp=%v err=%v", dataResp, err)
+	}
+	_ = dataResp.Body.Close()
+
 	// 4b. Tampered / unsigned share link is rejected with 403 Forbidden
 	unsignedPath, _, _ := strings.Cut(shRes.SharePath, "?")
 	forged, _ := client.Get(ts.URL + unsignedPath + "/download")
