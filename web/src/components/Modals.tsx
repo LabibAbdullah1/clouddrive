@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { IconClose, IconCopy } from '../lib/icons';
 import type { ShareLinkItem } from '../lib/types';
 import { CustomSelect } from './CustomSelect';
+import { QrCode } from './QrCode';
 
 export function ModalFrame({
   title,
@@ -200,6 +201,12 @@ export function CreateShareModal({
           aria-label="URL link berbagi"
           onFocus={(ev) => ev.currentTarget.select()}
         />
+        <div className="mt-4">
+          <QrCode value={fullUrl} size={160} />
+          <p className="mt-2 mb-0 text-center text-xs text-[var(--text-muted)]">
+            Scan QR dari kamera HP untuk membuka link ini.
+          </p>
+        </div>
         <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button type="button" className="btn" onClick={onClose}>
             Tutup

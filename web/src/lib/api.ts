@@ -281,6 +281,71 @@ export async function adminDeleteUser(userId: string, deleteFiles: boolean): Pro
   });
 }
 
+export interface AdminOverview {
+  total_users: number;
+  suspended_users: number;
+  active_files: number;
+  active_devices: number;
+  disk_total: number;
+  disk_used: number;
+  disk_free: number;
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverview> {
+  return request<AdminOverview>('/api/v1/admin/overview');
+}
+
+export async function adminSetUserSuspended(userId: string, suspended: boolean): Promise<void> {
+  await request(`/api/v1/admin/users/${encodeURIComponent(userId)}/suspend`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ suspended }),
+  });
+}
+
+export async function downloadAdminBackupDB(): Promise<void> {
+  const url = await fetchAuthenticatedBlobUrl('/api/v1/admin/backup-db');
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `clouddrive-backup-${stamp}.db`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export interface FileCommentItem {
+  comment_id: string;
+  file_id: string;
+  user_id: string;
+  username: string;
+  body: string;
+  created_at: string;
+}
+
+export async function fetchFileComments(fileId: string): Promise<FileCommentItem[]> {
+  const data = await request<{ comments?: FileCommentItem[] }>(
+    `/api/v1/files/${encodeURIComponent(fileId)}/comments`,
+  );
+  return Array.isArray(data.comments) ? data.comments : [];
+}
+
+export async function addFileComment(fileId: string, body: string): Promise<FileCommentItem> {
+  return request<FileCommentItem>(`/api/v1/files/${encodeURIComponent(fileId)}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body }),
+  });
+}
+
+export async function deleteFileComment(fileId: string, commentId: string): Promise<void> {
+  await request(
+    `/api/v1/files/${encodeURIComponent(fileId)}/comments/${encodeURIComponent(commentId)}`,
+    { method: 'DELETE' },
+  );
+}
+
 export async function fetchQuota(): Promise<StorageQuota> {
   return request<StorageQuota>('/api/v1/storage/quota');
 }
@@ -390,6 +455,28 @@ export async function fetchDocxPreview(fileId: string): Promise<string> {
     `/api/v1/files/${encodeURIComponent(fileId)}/preview-docx`,
   );
   return data.text || '';
+}
+
+export interface ZipEntryItem {
+  name: string;
+  size_bytes: number;
+  is_dir: boolean;
+}
+
+export async function fetchZipPreview(fileId: string): Promise<{ entries: ZipEntryItem[]; total: number; truncated: boolean }> {
+  return request(`/api/v1/files/${encodeURIComponent(fileId)}/preview-zip`);
+}
+
+export async function extractZipFile(fileId: string, destFolder?: string): Promise<{ extracted: number; dest_folder: string }> {
+  return request(`/api/v1/files/${encodeURIComponent(fileId)}/extract-zip`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dest_folder: destFolder || '' }),
+  });
+}
+
+export async function fetchXlsxPreview(fileId: string): Promise<{ sheet_name: string; rows: string[][] }> {
+  return request(`/api/v1/files/${encodeURIComponent(fileId)}/preview-xlsx`);
 }
 
 export async function fetchStarred(): Promise<string[]> {

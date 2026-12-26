@@ -41,6 +41,7 @@ export interface UserProfile {
 }
 
 export interface ManagedUser extends UserProfile {
+  is_suspended?: boolean;
   file_count: number;
   used_bytes: number;
   created_at: string;

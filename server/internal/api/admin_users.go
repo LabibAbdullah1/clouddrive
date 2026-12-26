@@ -73,26 +73,28 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type userDTO struct {
-		UserID     string    `json:"user_id"`
-		Username   string    `json:"username"`
-		Role       string    `json:"role"`
-		RootPrefix string    `json:"root_prefix"`
-		QuotaBytes int64     `json:"quota_bytes"`
-		FileCount  int64     `json:"file_count"`
-		UsedBytes  int64     `json:"used_bytes"`
-		CreatedAt  time.Time `json:"created_at"`
+		UserID      string    `json:"user_id"`
+		Username    string    `json:"username"`
+		Role        string    `json:"role"`
+		RootPrefix  string    `json:"root_prefix"`
+		QuotaBytes  int64     `json:"quota_bytes"`
+		IsSuspended bool      `json:"is_suspended"`
+		FileCount   int64     `json:"file_count"`
+		UsedBytes   int64     `json:"used_bytes"`
+		CreatedAt   time.Time `json:"created_at"`
 	}
 	out := make([]userDTO, 0, len(users))
 	for _, u := range users {
 		out = append(out, userDTO{
-			UserID:     u.UserID,
-			Username:   u.Username,
-			Role:       u.Role,
-			RootPrefix: u.RootPrefix,
-			QuotaBytes: u.QuotaBytes,
-			FileCount:  u.FileCount,
-			UsedBytes:  u.UsedBytes,
-			CreatedAt:  u.CreatedAt,
+			UserID:      u.UserID,
+			Username:    u.Username,
+			Role:        u.Role,
+			RootPrefix:  u.RootPrefix,
+			QuotaBytes:  u.QuotaBytes,
+			IsSuspended: u.IsSuspended,
+			FileCount:   u.FileCount,
+			UsedBytes:   u.UsedBytes,
+			CreatedAt:   u.CreatedAt,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": out})

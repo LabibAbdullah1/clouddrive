@@ -142,6 +142,10 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "user no longer exists", false)
 			return
 		}
+		if u.IsSuspended {
+			writeError(w, http.StatusForbidden, "ACCOUNT_SUSPENDED", "akun Anda sedang dinonaktifkan oleh admin", false)
+			return
+		}
 
 		_ = s.db.TouchDeviceLastSeen(r.Context(), dev.ClientID)
 		ctx := context.WithValue(r.Context(), deviceCtxKey, dev)

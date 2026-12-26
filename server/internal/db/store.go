@@ -25,15 +25,17 @@ type User struct {
 	Role         string
 	RootPrefix   string
 	QuotaBytes   int64
+	IsSuspended  bool
 	CreatedAt    time.Time
 }
 
 type UserUsage struct {
-	UserID     string
-	Username   string
-	Role       string
-	RootPrefix string
-	QuotaBytes int64
+	UserID      string
+	Username    string
+	Role        string
+	RootPrefix  string
+	QuotaBytes  int64
+	IsSuspended bool
 	FileCount  int64
 	UsedBytes  int64
 	CreatedAt  time.Time
@@ -125,16 +127,18 @@ func (s *Store) CreateUserWithOptions(ctx context.Context, username, passwordHas
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (User, error) {
 	var u User
 	var created string
+	var suspended int
 	err := s.sql.QueryRowContext(ctx,
-		`SELECT user_id, username, password_hash, role, root_prefix, quota_bytes, created_at FROM users WHERE username = ?`,
+		`SELECT user_id, username, password_hash, role, root_prefix, quota_bytes, is_suspended, created_at FROM users WHERE username = ?`,
 		username,
-	).Scan(&u.UserID, &u.Username, &u.PasswordHash, &u.Role, &u.RootPrefix, &u.QuotaBytes, &created)
+	).Scan(&u.UserID, &u.Username, &u.PasswordHash, &u.Role, &u.RootPrefix, &u.QuotaBytes, &suspended, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
 	if err != nil {
 		return User{}, err
 	}
+	u.IsSuspended = suspended != 0
 	u.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	return u, nil
 }
@@ -142,16 +146,18 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (User, e
 func (s *Store) GetUserByID(ctx context.Context, userID string) (User, error) {
 	var u User
 	var created string
+	var suspended int
 	err := s.sql.QueryRowContext(ctx,
-		`SELECT user_id, username, password_hash, role, root_prefix, quota_bytes, created_at FROM users WHERE user_id = ?`,
+		`SELECT user_id, username, password_hash, role, root_prefix, quota_bytes, is_suspended, created_at FROM users WHERE user_id = ?`,
 		userID,
-	).Scan(&u.UserID, &u.Username, &u.PasswordHash, &u.Role, &u.RootPrefix, &u.QuotaBytes, &created)
+	).Scan(&u.UserID, &u.Username, &u.PasswordHash, &u.Role, &u.RootPrefix, &u.QuotaBytes, &suspended, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
 	if err != nil {
 		return User{}, err
 	}
+	u.IsSuspended = suspended != 0
 	u.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	return u, nil
 }
@@ -182,7 +188,7 @@ func (s *Store) GetPrefixUsageBytes(ctx context.Context, rootPrefix string) (fil
 
 func (s *Store) ListUsersWithUsage(ctx context.Context) ([]UserUsage, error) {
 	rows, err := s.sql.QueryContext(ctx, `
-		SELECT user_id, username, role, root_prefix, quota_bytes, created_at
+		SELECT user_id, username, role, root_prefix, quota_bytes, is_suspended, created_at
 		FROM users
 		ORDER BY created_at ASC
 	`)
@@ -195,9 +201,11 @@ func (s *Store) ListUsersWithUsage(ctx context.Context) ([]UserUsage, error) {
 	for rows.Next() {
 		var u UserUsage
 		var created string
-		if err := rows.Scan(&u.UserID, &u.Username, &u.Role, &u.RootPrefix, &u.QuotaBytes, &created); err != nil {
+		var suspended int
+		if err := rows.Scan(&u.UserID, &u.Username, &u.Role, &u.RootPrefix, &u.QuotaBytes, &suspended, &created); err != nil {
 			return nil, err
 		}
+		u.IsSuspended = suspended != 0
 		u.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 		out = append(out, u)
 	}

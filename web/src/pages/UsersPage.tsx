@@ -1,12 +1,16 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   adminCreateUser,
   adminDeleteUser,
   adminResetUserPassword,
+  adminSetUserSuspended,
   adminUpdateUserQuota,
+  downloadAdminBackupDB,
+  fetchAdminOverview,
+  type AdminOverview,
 } from '../lib/api';
 import { formatBytes, formatDate } from '../lib/format';
-import { IconKey, IconPlus, IconRefresh, IconTrash } from '../lib/icons';
+import { IconDownload, IconKey, IconPlus, IconRefresh, IconTrash } from '../lib/icons';
 import type { ManagedUser, UserProfile } from '../lib/types';
 import { CustomSelect } from '../components/CustomSelect';
 import { ModalFrame } from '../components/Modals';
@@ -43,6 +47,22 @@ export function UsersPage({
   const [resetPassword, setResetPassword] = useState('');
   const [deleteFiles, setDeleteFiles] = useState(false);
 
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [actionErr, setActionErr] = useState('');
+
+  const loadOverview = useCallback(async () => {
+    try {
+      setOverview(await fetchAdminOverview());
+    } catch {
+      // Ignore overview errors gracefully.
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadOverview();
+  }, [loadOverview, users.length]);
+
   return (
     <div>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -70,14 +90,72 @@ export function UsersPage({
           </button>
           <button
             type="button"
+            className="btn"
+            disabled={backupBusy}
+            onClick={async () => {
+              setBackupBusy(true);
+              setActionErr('');
+              try {
+                await downloadAdminBackupDB();
+              } catch (err) {
+                setActionErr(err instanceof Error ? err.message : 'Gagal mengunduh backup database.');
+              } finally {
+                setBackupBusy(false);
+              }
+            }}
+          >
+            <IconDownload size={16} />
+            <span>{backupBusy ? 'Menyiapkan...' : 'Backup DB'}</span>
+          </button>
+          <button
+            type="button"
             className="btn px-3"
-            onClick={() => void onRefresh()}
+            onClick={() => {
+              void onRefresh();
+              void loadOverview();
+            }}
             aria-label="Muat ulang daftar pengguna"
           >
             <IconRefresh size={17} />
           </button>
         </div>
       </div>
+
+      {actionErr && (
+        <p className="mb-3 mt-0 rounded-[var(--radius-sm)] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]" role="alert">
+          {actionErr}
+        </p>
+      )}
+
+      {overview && (
+        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="surface-card p-3.5">
+            <div className="text-xs text-[var(--text-muted)]">Total user</div>
+            <div className="mt-1 text-lg font-semibold">
+              {overview.total_users}
+              {overview.suspended_users > 0 && (
+                <span className="ml-1.5 text-xs font-normal text-[var(--danger)]">
+                  ({overview.suspended_users} nonaktif)
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="surface-card p-3.5">
+            <div className="text-xs text-[var(--text-muted)]">Total file aktif</div>
+            <div className="mt-1 text-lg font-semibold">{overview.active_files}</div>
+          </div>
+          <div className="surface-card p-3.5">
+            <div className="text-xs text-[var(--text-muted)]">Sesi aktif</div>
+            <div className="mt-1 text-lg font-semibold">{overview.active_devices}</div>
+          </div>
+          <div className="surface-card p-3.5">
+            <div className="text-xs text-[var(--text-muted)]">Disk tersisa</div>
+            <div className="mt-1 text-lg font-semibold">
+              {overview.disk_total > 0 ? formatBytes(overview.disk_free) : '-'}
+            </div>
+          </div>
+        </div>
+      )}
 
       {loading && <LoadingState message="Memuat daftar pengguna..." />}
       {!loading && error && <ErrorState message={error} onRetry={() => void onRefresh()} />}
@@ -112,6 +190,11 @@ export function UsersPage({
                       {isSelf && (
                         <span className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 text-xs text-[var(--text-muted)]">
                           Anda
+                        </span>
+                      )}
+                      {u.is_suspended && (
+                        <span className="rounded border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-2 py-0.5 text-xs font-medium text-[var(--danger)]">
+                          Nonaktif
                         </span>
                       )}
                     </div>
@@ -162,18 +245,36 @@ export function UsersPage({
                       <span>Reset password</span>
                     </button>
                     {!isSelf && (
-                      <button
-                        type="button"
-                        className="btn btn-danger min-h-[38px] px-3 text-xs"
-                        onClick={() => {
-                          setModalError('');
-                          setDeleteFiles(false);
-                          setDeleteTarget(u);
-                        }}
-                        aria-label={`Hapus user ${u.username}`}
-                      >
-                        <IconTrash size={15} />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn min-h-[38px] text-xs"
+                          onClick={async () => {
+                            setActionErr('');
+                            try {
+                              await adminSetUserSuspended(u.user_id, !u.is_suspended);
+                              await onRefresh();
+                              await loadOverview();
+                            } catch (err) {
+                              setActionErr(err instanceof Error ? err.message : 'Gagal mengubah status akun.');
+                            }
+                          }}
+                        >
+                          {u.is_suspended ? 'Aktifkan' : 'Nonaktifkan'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger min-h-[38px] px-3 text-xs"
+                          onClick={() => {
+                            setModalError('');
+                            setDeleteFiles(false);
+                            setDeleteTarget(u);
+                          }}
+                          aria-label={`Hapus user ${u.username}`}
+                        >
+                          <IconTrash size={15} />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>

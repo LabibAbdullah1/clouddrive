@@ -908,6 +908,9 @@ export function DrivePage({
             setViewing((prev) => (prev ? { ...prev, size_bytes: updated.size_bytes, version: updated.version } : prev));
             await onRefresh();
           }}
+          onExtracted={async () => {
+            await onRefresh();
+          }}
           onDownload={(f) => void handleDownload(f)}
           onClose={() => setViewing(null)}
         />

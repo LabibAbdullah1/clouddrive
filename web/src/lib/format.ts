@@ -41,7 +41,7 @@ export function fileExtension(name: string): string {
   return dot >= 0 ? lower.slice(dot + 1) : '';
 }
 
-export type PreviewKind = 'image' | 'pdf' | 'video' | 'audio' | 'docx' | 'text' | 'binary';
+export type PreviewKind = 'image' | 'pdf' | 'video' | 'audio' | 'docx' | 'xlsx' | 'zip' | 'text' | 'binary';
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico']);
 const VIDEO_EXT = new Set(['mp4', 'webm', 'mov']);
@@ -59,6 +59,8 @@ export function previewKind(name: string): PreviewKind {
   if (VIDEO_EXT.has(ext)) return 'video';
   if (AUDIO_EXT.has(ext)) return 'audio';
   if (ext === 'docx') return 'docx';
+  if (ext === 'xlsx') return 'xlsx';
+  if (ext === 'zip') return 'zip';
   if (TEXT_EXT.has(ext) || ext === '') return 'text';
   return 'binary';
 }

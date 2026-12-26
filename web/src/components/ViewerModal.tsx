@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  addFileComment,
+  deleteFileComment,
+  extractZipFile,
+  fetchFileComments,
   fetchFileVersions,
+  fetchXlsxPreview,
+  fetchZipPreview,
   restoreFileVersion,
+  type FileCommentItem,
   type FileVersionItem,
+  type ZipEntryItem,
 } from '../lib/api';
 import { baseName, fileExtension, formatBytes, formatDate, previewKind } from '../lib/format';
 import { IconDownload, IconRestore } from '../lib/icons';
@@ -85,6 +93,7 @@ export function ViewerModal({
   loadDocxText,
   onSaveText,
   onRestored,
+  onExtracted,
   onDownload,
   onClose,
 }: {
@@ -99,6 +108,7 @@ export function ViewerModal({
   loadDocxText: (file: FileItem) => Promise<string>;
   onSaveText?: (file: FileItem, content: string) => Promise<void>;
   onRestored?: (updated: { size_bytes: number; version: number }) => Promise<void>;
+  onExtracted?: () => Promise<void>;
   onDownload: (file: FileItem) => void;
   onClose: () => void;
 }) {
@@ -108,7 +118,7 @@ export function ViewerModal({
   const isCSV = ext === 'csv';
   const title = baseName(file.rel_path);
 
-  const [tab, setTab] = useState<'edit' | 'preview' | 'history'>(isMD || isCSV ? 'preview' : 'edit');
+  const [tab, setTab] = useState<'edit' | 'preview' | 'history' | 'comments'>(isMD || isCSV ? 'preview' : 'edit');
   const [loading, setLoading] = useState(kind !== 'binary');
   const [error, setError] = useState('');
   const [blobUrl, setBlobUrl] = useState('');
@@ -118,6 +128,15 @@ export function ViewerModal({
   const [saveNotice, setSaveNotice] = useState('');
   const [versions, setVersions] = useState<FileVersionItem[]>([]);
   const [verLoading, setVerLoading] = useState(false);
+  const [zipEntries, setZipEntries] = useState<ZipEntryItem[]>([]);
+  const [zipTotal, setZipTotal] = useState(0);
+  const [extracting, setExtracting] = useState(false);
+  const [xlsxRows, setXlsxRows] = useState<string[][]>([]);
+  const [xlsxSheet, setXlsxSheet] = useState('');
+  const [comments, setComments] = useState<FileCommentItem[]>([]);
+  const [cmtLoading, setCmtLoading] = useState(false);
+  const [cmtDraft, setCmtDraft] = useState('');
+  const [cmtBusy, setCmtBusy] = useState(false);
 
   const csvRows = useMemo(() => (isCSV ? parseCSV(text) : []), [isCSV, text]);
 
@@ -139,6 +158,18 @@ export function ViewerModal({
         } else if (kind === 'docx') {
           const content = await loadDocxText(file);
           if (active) setText(content);
+        } else if (kind === 'zip') {
+          const res = await fetchZipPreview(file.file_id);
+          if (active) {
+            setZipEntries(res.entries || []);
+            setZipTotal(res.total || 0);
+          }
+        } else if (kind === 'xlsx') {
+          const res = await fetchXlsxPreview(file.file_id);
+          if (active) {
+            setXlsxSheet(res.sheet_name || 'Sheet1');
+            setXlsxRows(res.rows || []);
+          }
         } else {
           createdUrl = await loadBlobUrl(file);
           if (active) setBlobUrl(createdUrl);
@@ -165,6 +196,17 @@ export function ViewerModal({
       setVersions([]);
     } finally {
       setVerLoading(false);
+    }
+  };
+
+  const loadComments = async () => {
+    setCmtLoading(true);
+    try {
+      setComments(await fetchFileComments(file.file_id));
+    } catch {
+      setComments([]);
+    } finally {
+      setCmtLoading(false);
     }
   };
 
@@ -251,6 +293,18 @@ export function ViewerModal({
               Riwayat
             </button>
           )}
+          {enableVersions && (
+            <button
+              type="button"
+              className={`btn min-h-[30px] px-2.5 text-xs ${tab === 'comments' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
+              onClick={() => {
+                setTab('comments');
+                void loadComments();
+              }}
+            >
+              Catatan
+            </button>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {kind === 'text' && canEdit && onSaveText && tab !== 'history' && (
@@ -322,13 +376,82 @@ export function ViewerModal({
         </div>
       )}
 
-      {tab !== 'history' && loading && (
+      {tab === 'comments' && (
+        <div className="flex flex-col gap-3">
+          <form
+            className="flex flex-col gap-2 sm:flex-row"
+            onSubmit={async (ev) => {
+              ev.preventDefault();
+              const clean = cmtDraft.trim();
+              if (!clean) return;
+              setCmtBusy(true);
+              setError('');
+              try {
+                const created = await addFileComment(file.file_id, clean);
+                setComments((prev) => [...prev, created]);
+                setCmtDraft('');
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Gagal menyimpan catatan.');
+              } finally {
+                setCmtBusy(false);
+              }
+            }}
+          >
+            <input
+              className="input flex-1"
+              placeholder="Tulis catatan untuk file ini..."
+              maxLength={1000}
+              value={cmtDraft}
+              onChange={(ev) => setCmtDraft(ev.target.value)}
+              disabled={cmtBusy}
+            />
+            <button type="submit" className="btn btn-primary min-h-[42px] text-xs" disabled={cmtBusy || !cmtDraft.trim()}>
+              {cmtBusy ? 'Menyimpan...' : 'Kirim'}
+            </button>
+          </form>
+
+          <div className="max-h-[48dvh] divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)]">
+            {cmtLoading && <p className="m-0 p-4 text-xs text-[var(--text-muted)]">Memuat catatan...</p>}
+            {!cmtLoading && comments.length === 0 && (
+              <p className="m-0 p-4 text-xs text-[var(--text-muted)]">Belum ada catatan pada file ini.</p>
+            )}
+            {!cmtLoading &&
+              comments.map((c) => (
+                <div key={c.comment_id} className="flex items-start justify-between gap-3 p-3 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+                      <strong className="text-[var(--text)]">{c.username}</strong>
+                      <span>{formatDate(c.created_at)}</span>
+                    </div>
+                    <p className="mt-1 mb-0 whitespace-pre-wrap break-words text-[var(--text)]">{c.body}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost min-h-[32px] px-2 text-xs text-[var(--danger)]"
+                    onClick={async () => {
+                      try {
+                        await deleteFileComment(file.file_id, c.comment_id);
+                        setComments((prev) => prev.filter((x) => x.comment_id !== c.comment_id));
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Gagal menghapus catatan.');
+                      }
+                    }}
+                  >
+                    Hapus
+                  </button>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {tab !== 'history' && tab !== 'comments' && loading && (
         <div className="py-16 text-center text-sm text-[var(--text-muted)]" role="status">
           Memuat isi file...
         </div>
       )}
 
-      {tab !== 'history' && !loading && !error && kind === 'binary' && (
+      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'binary' && (
         <div className="py-12 text-center">
           <p className="m-0 text-sm text-[var(--text-muted)]">
             Format file ini tidak mendukung preview di browser.
@@ -340,7 +463,7 @@ export function ViewerModal({
         </div>
       )}
 
-      {tab !== 'history' && !loading && !error && kind === 'image' && blobUrl && (
+      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'image' && blobUrl && (
         <div className="flex flex-col gap-2">
           <div className="flex justify-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-2">
             <img src={blobUrl} alt={title} className="max-h-[64dvh] w-auto max-w-full object-contain" />
@@ -371,23 +494,105 @@ export function ViewerModal({
         </div>
       )}
 
-      {tab !== 'history' && !loading && !error && kind === 'pdf' && blobUrl && (
+      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'pdf' && blobUrl && (
         <iframe src={blobUrl} title={title} className="h-[68dvh] w-full rounded-[var(--radius-md)] border border-[var(--border)]" />
       )}
 
-      {tab !== 'history' && !loading && !error && kind === 'video' && blobUrl && (
+      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'video' && blobUrl && (
         <video src={blobUrl} controls className="max-h-[68dvh] w-full rounded-[var(--radius-md)] bg-black" />
       )}
 
-      {tab !== 'history' && !loading && !error && kind === 'audio' && blobUrl && (
+      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'audio' && blobUrl && (
         <div className="py-8">
           <audio src={blobUrl} controls className="w-full" />
         </div>
       )}
 
-      {tab !== 'history' && !loading && !error && kind === 'docx' && (
+      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'docx' && (
         <div className="max-h-[65dvh] overflow-y-auto whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm leading-relaxed">
           {text || 'Dokumen tidak berisi teks yang dapat dibaca.'}
+        </div>
+      )}
+
+      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'xlsx' && (
+        <div className="flex flex-col gap-2">
+          <div className="text-xs text-[var(--text-muted)]">
+            {xlsxSheet || 'Sheet1'} · {xlsxRows.length} baris (preview baca saja)
+          </div>
+          <div className="max-h-[62dvh] overflow-auto rounded-[var(--radius-md)] border border-[var(--border)]">
+            {xlsxRows.length === 0 ? (
+              <p className="m-0 p-4 text-sm text-[var(--text-muted)]">Spreadsheet kosong atau tidak terbaca.</p>
+            ) : (
+              <table className="w-full border-collapse text-left text-xs">
+                <tbody>
+                  {xlsxRows.map((row, ri) => (
+                    <tr key={ri} className={ri === 0 ? 'bg-[var(--surface-subtle)] font-semibold' : 'border-t border-[var(--border)]'}>
+                      {row.map((cell, ci) => (
+                        <td key={ci} className="whitespace-nowrap px-3 py-2">{cell}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'zip' && (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-[var(--text-muted)]">
+              {zipTotal} item di dalam arsip{zipTotal > zipEntries.length ? ` (menampilkan ${zipEntries.length} pertama)` : ''}
+            </span>
+            {canEdit && onExtracted && (
+              <button
+                type="button"
+                className="btn btn-primary min-h-[36px] px-3 text-xs"
+                disabled={extracting}
+                onClick={async () => {
+                  setExtracting(true);
+                  setError('');
+                  setSaveNotice('');
+                  try {
+                    const res = await extractZipFile(file.file_id);
+                    setSaveNotice(`Berhasil mengekstrak ${res.extracted} file.`);
+                    await onExtracted();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Gagal mengekstrak arsip ZIP.');
+                  } finally {
+                    setExtracting(false);
+                  }
+                }}
+              >
+                {extracting ? 'Mengekstrak...' : 'Ekstrak ke folder ini'}
+              </button>
+            )}
+          </div>
+          <div className="max-h-[58dvh] overflow-auto rounded-[var(--radius-md)] border border-[var(--border)]">
+            {zipEntries.length === 0 ? (
+              <p className="m-0 p-4 text-sm text-[var(--text-muted)]">Arsip ZIP kosong.</p>
+            ) : (
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-muted)]">
+                    <th className="px-3 py-2">Nama</th>
+                    <th className="w-24 px-3 py-2 text-right">Ukuran</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {zipEntries.map((ent) => (
+                    <tr key={ent.name}>
+                      <td className="break-all px-3 py-2 font-mono text-[12px]">{ent.name}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right text-[var(--text-muted)]">
+                        {ent.is_dir ? 'Folder' : formatBytes(ent.size_bytes)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
         </div>
       )}
 
@@ -409,7 +614,7 @@ export function ViewerModal({
         </div>
       )}
 
-      {(tab === 'edit' || (!isMD && !isCSV && tab !== 'history')) && !loading && !error && kind === 'text' && (
+      {(tab === 'edit' || (!isMD && !isCSV && tab !== 'history' && tab !== 'comments')) && !loading && !error && kind === 'text' && (
         <textarea
           value={text}
           readOnly={!canEdit || !onSaveText}

@@ -107,7 +107,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/v1/devices/{client_id}", s.requireAuth(s.handleRevokeDevice))
 
 	s.mux.HandleFunc("GET /api/v1/admin/users", s.requireSuperAdmin(s.handleAdminListUsers))
+	s.mux.HandleFunc("GET /api/v1/admin/overview", s.requireSuperAdmin(s.handleAdminOverview))
+	s.mux.HandleFunc("GET /api/v1/admin/backup-db", s.requireSuperAdmin(s.handleAdminBackupDB))
 	s.mux.HandleFunc("POST /api/v1/admin/users", s.requireSuperAdmin(s.handleAdminCreateUser))
+	s.mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/suspend", s.requireSuperAdmin(s.handleAdminSetUserSuspended))
 	s.mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/quota", s.requireSuperAdmin(s.handleAdminUpdateUserQuota))
 	s.mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/password", s.requireSuperAdmin(s.handleAdminResetUserPassword))
 	s.mux.HandleFunc("DELETE /api/v1/admin/users/{user_id}", s.requireSuperAdmin(s.handleAdminDeleteUser))
@@ -136,6 +139,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/files/download-zip", s.requireAuth(s.handleDownloadSelectedZip))
 	s.mux.HandleFunc("PUT /api/v1/files/{file_id}/content", s.requireAuth(s.handleSaveFileContent))
 	s.mux.HandleFunc("GET /api/v1/files/{file_id}/preview-docx", s.requireAuth(s.handlePreviewDocx))
+	s.mux.HandleFunc("GET /api/v1/files/{file_id}/preview-zip", s.requireAuth(s.handlePreviewZip))
+	s.mux.HandleFunc("POST /api/v1/files/{file_id}/extract-zip", s.requireAuth(s.handleExtractZip))
+	s.mux.HandleFunc("GET /api/v1/files/{file_id}/preview-xlsx", s.requireAuth(s.handlePreviewXlsx))
 	s.mux.HandleFunc("POST /api/v1/files/rename", s.requireAuth(s.handleRename))
 	s.mux.HandleFunc("DELETE /api/v1/files/{file_id}", s.requireAuth(s.handleDelete))
 	s.mux.HandleFunc("DELETE /api/v1/files/{file_id}/purge", s.requireAuth(s.handlePurge))
@@ -145,6 +151,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/v1/files/{file_id}/star", s.requireAuth(s.handleUnstarFile))
 	s.mux.HandleFunc("GET /api/v1/files/{file_id}/versions", s.requireAuth(s.handleListFileVersions))
 	s.mux.HandleFunc("POST /api/v1/files/{file_id}/versions/{version}/restore", s.requireAuth(s.handleRestoreFileVersion))
+	s.mux.HandleFunc("GET /api/v1/files/{file_id}/comments", s.requireAuth(s.handleListFileComments))
+	s.mux.HandleFunc("POST /api/v1/files/{file_id}/comments", s.requireAuth(s.handleAddFileComment))
+	s.mux.HandleFunc("DELETE /api/v1/files/{file_id}/comments/{comment_id}", s.requireAuth(s.handleDeleteFileComment))
 
 	s.mux.HandleFunc("POST /api/v1/shares", s.requireAuth(s.handleCreateShare))
 	s.mux.HandleFunc("GET /api/v1/shares", s.requireAuth(s.handleListShares))
@@ -234,6 +243,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.limiter.recordFailure(userKey)
 		s.audit(r, u.UserID, u.Username, "auth.login_failed", req.ClientID)
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials", false)
+		return
+	}
+	if u.IsSuspended {
+		s.audit(r, u.UserID, u.Username, "auth.login_suspended", req.ClientID)
+		writeError(w, http.StatusForbidden, "ACCOUNT_SUSPENDED", "akun Anda sedang dinonaktifkan oleh admin", false)
 		return
 	}
 	if totpRec, err := s.db.GetUserTOTP(r.Context(), u.UserID); err == nil && totpRec.Enabled {
