@@ -24,11 +24,22 @@ export function CustomSelect<T extends string | number = string>({
   compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const btnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    if (compact && btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const minMenuWidth = Math.max(rect.width, 168);
+      const overflowsRight = rect.left + minMenuWidth > vw - 12;
+      const fitsLeft = rect.right - minMenuWidth >= 12;
+      setAlignRight(overflowsRight && fitsLeft);
+    } else {
+      setAlignRight(false);
+    }
     const onPointer = (ev: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(ev.target as Node)) {
         setOpen(false);
@@ -77,8 +88,10 @@ export function CustomSelect<T extends string | number = string>({
         <ul
           role="listbox"
           aria-label={ariaLabel}
-          className={`absolute z-50 m-0 mt-1 max-h-60 min-w-full overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-1 list-none shadow-[var(--shadow-overlay)] ${
-            compact ? 'right-0 min-w-[164px]' : 'left-0 right-0'
+          className={`absolute z-50 m-0 mt-1 max-h-60 max-w-[calc(100vw-24px)] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-1 list-none shadow-[var(--shadow-overlay)] ${
+            compact
+              ? `${alignRight ? 'right-0' : 'left-0'} min-w-[168px]`
+              : 'left-0 right-0'
           }`}
         >
           {options.map((opt) => {
