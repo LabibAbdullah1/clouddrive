@@ -70,3 +70,62 @@ export function joinRelPath(folder: string, name: string): string {
   if (!right) return left;
   return `${left}/${right}`;
 }
+
+export type SortKey = 'type-asc' | 'name-asc' | 'name-desc' | 'size-desc' | 'size-asc' | 'date-desc' | 'date-asc';
+export type TypeFilter = 'all' | 'starred' | 'recent' | 'image' | 'doc' | 'video' | 'audio';
+
+export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: 'type-asc', label: 'Tipe (Folder, 0-9 A-Z)' },
+  { value: 'name-asc', label: 'Nama 0-9 A-Z' },
+  { value: 'name-desc', label: 'Nama Z-A 9-0' },
+  { value: 'size-desc', label: 'Terbesar' },
+  { value: 'size-asc', label: 'Terkecil' },
+  { value: 'date-desc', label: 'Terbaru' },
+  { value: 'date-asc', label: 'Terlama' },
+];
+
+export const SHARE_FILTER_OPTIONS: { value: TypeFilter; label: string }[] = [
+  { value: 'all', label: 'Semua tipe' },
+  { value: 'image', label: 'Gambar' },
+  { value: 'doc', label: 'Dokumen' },
+  { value: 'video', label: 'Video' },
+  { value: 'audio', label: 'Audio' },
+];
+
+export function naturalCompare(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+}
+
+export function sortEntriesByKey<T extends { kind: 'folder' | 'file'; name: string; file?: { size_bytes: number; updated_at?: string } }>(
+  list: T[],
+  sortBy: SortKey,
+): T[] {
+  return [...list].sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+    if (a.kind === 'folder' && b.kind === 'folder') {
+      return sortBy === 'name-desc' ? naturalCompare(b.name, a.name) : naturalCompare(a.name, b.name);
+    }
+    const fa = a.file!;
+    const fb = b.file!;
+    switch (sortBy) {
+      case 'type-asc': {
+        const extA = fileExtension(a.name);
+        const extB = fileExtension(b.name);
+        if (extA !== extB) return extA.localeCompare(extB, undefined, { sensitivity: 'base' });
+        return naturalCompare(a.name, b.name);
+      }
+      case 'name-desc':
+        return naturalCompare(b.name, a.name);
+      case 'size-desc':
+        return fb.size_bytes - fa.size_bytes;
+      case 'size-asc':
+        return fa.size_bytes - fb.size_bytes;
+      case 'date-desc':
+        return (fb.updated_at || '').localeCompare(fa.updated_at || '');
+      case 'date-asc':
+        return (fa.updated_at || '').localeCompare(fb.updated_at || '');
+      default:
+        return naturalCompare(a.name, b.name);
+    }
+  });
+}

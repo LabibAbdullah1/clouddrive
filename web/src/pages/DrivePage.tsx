@@ -18,7 +18,15 @@ import {
   unstarFile,
   uploadWithProgress,
 } from '../lib/api';
-import { baseName, joinRelPath, previewKind } from '../lib/format';
+import {
+  baseName,
+  joinRelPath,
+  previewKind,
+  SORT_OPTIONS,
+  sortEntriesByKey,
+  type SortKey,
+  type TypeFilter,
+} from '../lib/format';
 import {
   IconChevronRight,
   IconGrid,
@@ -39,9 +47,6 @@ import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import { UploadBanner } from '../components/UploadBanner';
 import { ViewerModal } from '../components/ViewerModal';
 
-type SortKey = 'name-asc' | 'name-desc' | 'size-desc' | 'size-asc' | 'date-desc' | 'date-asc';
-type TypeFilter = 'all' | 'starred' | 'recent' | 'image' | 'doc' | 'video' | 'audio';
-
 function matchesFilter(f: FileItem, filter: TypeFilter, starredIds: Set<string>): boolean {
   if (filter === 'all' || filter === 'recent') return true;
   if (filter === 'starred') return starredIds.has(f.file_id);
@@ -50,31 +55,6 @@ function matchesFilter(f: FileItem, filter: TypeFilter, starredIds: Set<string>)
   if (filter === 'video') return k === 'video';
   if (filter === 'audio') return k === 'audio';
   return k === 'pdf' || k === 'docx' || k === 'text';
-}
-
-function sortEntries(list: DirEntry[], sortBy: SortKey): DirEntry[] {
-  return [...list].sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
-    if (a.kind === 'folder' && b.kind === 'folder') {
-      return sortBy === 'name-desc' ? b.name.localeCompare(a.name) : a.name.localeCompare(b.name);
-    }
-    const fa = (a as Extract<DirEntry, { kind: 'file' }>).file;
-    const fb = (b as Extract<DirEntry, { kind: 'file' }>).file;
-    switch (sortBy) {
-      case 'name-desc':
-        return b.name.localeCompare(a.name);
-      case 'size-desc':
-        return fb.size_bytes - fa.size_bytes;
-      case 'size-asc':
-        return fa.size_bytes - fb.size_bytes;
-      case 'date-desc':
-        return (fb.updated_at || '').localeCompare(fa.updated_at || '');
-      case 'date-asc':
-        return (fa.updated_at || '').localeCompare(fb.updated_at || '');
-      default:
-        return a.name.localeCompare(b.name);
-    }
-  });
 }
 
 function buildEntries(
@@ -101,7 +81,7 @@ function buildEntries(
     const filtered = cleanFiles
       .filter((f) => !q || f.rel_path.toLowerCase().includes(q))
       .map((f) => ({ kind: 'file' as const, name: f.rel_path, path: f.rel_path, file: f }));
-    return sortEntries(filtered, sortBy);
+    return sortEntriesByKey(filtered, sortBy);
   }
 
   const prefix = cwd ? `${cwd}/` : '';
@@ -127,7 +107,7 @@ function buildEntries(
     count,
   }));
 
-  return sortEntries([...folders, ...items], sortBy);
+  return sortEntriesByKey([...folders, ...items], sortBy);
 }
 
 export function DrivePage({
@@ -165,7 +145,7 @@ export function DrivePage({
   const [clipboard, setClipboard] = useState<ClipboardItem | null>(null);
   const [pasteBusy, setPasteBusy] = useState(false);
   const [pasteError, setPasteError] = useState('');
-  const [sortBy, setSortBy] = useState<SortKey>('name-asc');
+  const [sortBy, setSortBy] = useState<SortKey>('type-asc');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [starredIds, setStarredIds] = useState<Set<string>>(() => new Set());
   const [sharing, setSharing] = useState<{ label: string; isFolder: boolean; fileId?: string; folderPath?: string } | null>(null);
@@ -538,14 +518,7 @@ export function DrivePage({
             value={sortBy}
             onChange={setSortBy}
             ariaLabel="Urutkan daftar"
-            options={[
-              { value: 'name-asc', label: 'Nama A-Z' },
-              { value: 'name-desc', label: 'Nama Z-A' },
-              { value: 'size-desc', label: 'Terbesar' },
-              { value: 'size-asc', label: 'Terkecil' },
-              { value: 'date-desc', label: 'Terbaru' },
-              { value: 'date-asc', label: 'Terlama' },
-            ]}
+            options={SORT_OPTIONS}
           />
           <button
             type="button"

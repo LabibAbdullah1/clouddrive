@@ -60,8 +60,8 @@ export function CustomSelect<T extends string | number = string>({
         aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => setOpen((v) => !v)}
-        className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] text-left text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] ${
-          compact ? 'min-h-[38px] px-3 py-1.5 text-xs font-medium sm:min-h-[38px]' : 'min-h-[42px] px-3 py-2 text-sm'
+        className={`flex w-full items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] text-left text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] ${
+          compact ? 'min-h-[38px] pl-3.5 pr-3 py-1.5 text-xs font-medium' : 'min-h-[42px] pl-3.5 pr-3 py-2 text-sm'
         }`}
       >
         <span className="truncate">{current?.label ?? ''}</span>

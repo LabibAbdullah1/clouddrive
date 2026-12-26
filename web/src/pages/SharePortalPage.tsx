@@ -9,7 +9,17 @@ import {
   shareUrl,
   uploadWithProgress,
 } from '../lib/api';
-import { baseName, formatDate, joinRelPath } from '../lib/format';
+import {
+  baseName,
+  formatDate,
+  joinRelPath,
+  previewKind,
+  SHARE_FILTER_OPTIONS,
+  SORT_OPTIONS,
+  sortEntriesByKey,
+  type SortKey,
+  type TypeFilter,
+} from '../lib/format';
 import {
   IconChevronRight,
   IconCloud,
@@ -29,6 +39,7 @@ import type {
   UploadProgressItem,
   ViewMode,
 } from '../lib/types';
+import { CustomSelect } from '../components/CustomSelect';
 import { FileGrid } from '../components/FileGrid';
 import { FileTable } from '../components/FileTable';
 import { ConfirmModal, PromptModal } from '../components/Modals';
@@ -36,8 +47,26 @@ import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import { UploadBanner } from '../components/UploadBanner';
 import { ViewerModal } from '../components/ViewerModal';
 
-function buildShareEntries(files: FileItem[], knownFolders: string[], cwd: string): DirEntry[] {
-  const clean = files.filter((f) => baseName(f.rel_path) !== '.keep');
+function buildShareEntries(
+  files: FileItem[],
+  knownFolders: string[],
+  cwd: string,
+  sortBy: SortKey,
+  typeFilter: TypeFilter,
+): DirEntry[] {
+  const clean = files.filter((f) => {
+    if (baseName(f.rel_path) === '.keep') return false;
+    if (typeFilter === 'all' || typeFilter === 'recent') return true;
+    const k = previewKind(f.rel_path);
+    if (typeFilter === 'image') return k === 'image';
+    if (typeFilter === 'video') return k === 'video';
+    if (typeFilter === 'audio') return k === 'audio';
+    return k === 'pdf' || k === 'docx' || k === 'text';
+  });
+  if (typeFilter !== 'all') {
+    const filtered = clean.map((f) => ({ kind: 'file' as const, name: f.rel_path, path: f.rel_path, file: f }));
+    return sortEntriesByKey(filtered, sortBy);
+  }
   const prefix = cwd ? `${cwd}/` : '';
   const folderCounts = new Map<string, number>();
   const items: DirEntry[] = [];
@@ -66,12 +95,14 @@ function buildShareEntries(files: FileItem[], knownFolders: string[], cwd: strin
     }
   }
 
-  const folders: DirEntry[] = Array.from(folderCounts.entries())
-    .map(([name, count]) => ({ kind: 'folder' as const, name, path: joinRelPath(cwd, name), count }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const folders: DirEntry[] = Array.from(folderCounts.entries()).map(([name, count]) => ({
+    kind: 'folder' as const,
+    name,
+    path: joinRelPath(cwd, name),
+    count,
+  }));
 
-  items.sort((a, b) => a.name.localeCompare(b.name));
-  return [...folders, ...items];
+  return sortEntriesByKey([...folders, ...items], sortBy);
 }
 
 export function SharePortalPage({
@@ -95,6 +126,8 @@ export function SharePortalPage({
   const [singleFile, setSingleFile] = useState<FileItem | null>(null);
   const [files, setFiles] = useState<FileItem[]>([]);
   const [cwd, setCwd] = useState('');
+  const [sortBy, setSortBy] = useState<SortKey>('type-asc');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [uploads, setUploads] = useState<UploadProgressItem[]>([]);
   const [viewing, setViewing] = useState<FileItem | null>(null);
@@ -137,7 +170,10 @@ export function SharePortalPage({
     void load();
   }, [load]);
 
-  const entries = useMemo(() => buildShareEntries(files, knownFolders, cwd), [files, knownFolders, cwd]);
+  const entries = useMemo(
+    () => buildShareEntries(files, knownFolders, cwd, sortBy, typeFilter),
+    [files, knownFolders, cwd, sortBy, typeFilter],
+  );
   const crumbs = cwd ? cwd.split('/') : [];
 
   const downloadFile = (file?: FileItem) => {
@@ -339,6 +375,20 @@ export function SharePortalPage({
                     </button>
                   </>
                 )}
+                <CustomSelect<TypeFilter>
+                  compact
+                  value={typeFilter}
+                  onChange={setTypeFilter}
+                  ariaLabel="Filter tipe file"
+                  options={SHARE_FILTER_OPTIONS}
+                />
+                <CustomSelect<SortKey>
+                  compact
+                  value={sortBy}
+                  onChange={setSortBy}
+                  ariaLabel="Urutkan daftar"
+                  options={SORT_OPTIONS}
+                />
                 <button
                   type="button"
                   className={`btn px-3 ${viewMode === 'list' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : ''}`}

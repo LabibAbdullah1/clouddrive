@@ -195,12 +195,17 @@ export function FileTable({
 
               const f = entry.file;
               const isSelected = Boolean(selectedIds?.has(f.file_id));
+              const isStar = Boolean(starredIds?.has(f.file_id));
               const isImg = previewKind(f.rel_path) === 'image';
               return (
                 <tr
                   key={`file:${f.file_id}`}
                   className={`transition-colors ${
-                    isSelected ? 'bg-[var(--accent-soft)]/55' : 'hover:bg-[var(--surface-subtle)]'
+                    isSelected
+                      ? 'bg-[var(--accent-soft)]/55'
+                      : isStar
+                        ? 'bg-[var(--warn-soft)]/55 hover:bg-[var(--warn-soft)]'
+                        : 'hover:bg-[var(--surface-subtle)]'
                   }`}
                 >
                   {showCheckboxes && (
@@ -288,10 +293,13 @@ export function FileTable({
 
           const f = entry.file;
           const isSelected = Boolean(selectedIds?.has(f.file_id));
+          const isStar = Boolean(starredIds?.has(f.file_id));
           return (
             <li
               key={`m-file:${f.file_id}`}
-              className={`flex items-center gap-2 px-3 py-3 ${isSelected ? 'bg-[var(--accent-soft)]/55' : ''}`}
+              className={`flex items-center gap-2 px-3 py-3 ${
+                isSelected ? 'bg-[var(--accent-soft)]/55' : isStar ? 'bg-[var(--warn-soft)]/55' : ''
+              }`}
             >
               {showCheckboxes && (
                 <input

@@ -209,12 +209,17 @@ export function FileGrid({
 
         const f = entry.file;
         const isSelected = Boolean(selectedIds?.has(f.file_id));
+        const isStar = Boolean(starredIds?.has(f.file_id));
         const isImage = Boolean(loadThumbUrl) && previewKind(f.rel_path) === 'image';
         return (
           <div
             key={`g-file:${f.file_id}`}
             className={`surface-card flex flex-col gap-2.5 p-3 transition-colors ${
-              isSelected ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50' : ''
+              isSelected
+                ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
+                : isStar
+                  ? 'border-[var(--warn)]/50 bg-[var(--warn-soft)]/45'
+                  : ''
             }`}
           >
             <div className="flex items-center justify-between gap-2">
