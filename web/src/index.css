@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light;
   --bg: #f6f7f9;
   --surface: #ffffff;
   --surface-subtle: #f0f2f5;
@@ -28,6 +29,7 @@
 }
 
 :root.dark {
+  color-scheme: dark;
   --bg: #0f1217;
   --surface: #171b22;
   --surface-subtle: #1f252e;
@@ -106,6 +108,40 @@ textarea:disabled {
   min-width: 44px;
 }
 
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+input[type="checkbox"]::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  transform: scale(0);
+  transition: transform 120ms ease;
+  background-color: var(--accent-text);
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+}
+
+input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+input[type="checkbox"]:checked::before {
+  transform: scale(1);
+}
+
+@layer components {
 .btn {
   display: inline-flex;
   align-items: center;
@@ -197,6 +233,7 @@ textarea:disabled {
 
 .safe-pb {
   padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
 }
 
 @media (max-width: 639px) {

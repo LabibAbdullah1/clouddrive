@@ -81,24 +81,28 @@ export function AppShell({
         }`}
         aria-label="Navigasi utama"
       >
-        <div className="flex h-16 items-center justify-between border-b border-[var(--border)] px-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-text)]">
-              <IconCloud size={18} />
-            </span>
-            {!collapsed && (
+        <div
+          className={`flex h-16 items-center border-b border-[var(--border)] ${
+            collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+          }`}
+        >
+          {!collapsed && (
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-text)]">
+                <IconCloud size={18} />
+              </span>
               <span className="truncate text-[15px] font-semibold tracking-tight">CloudDrive</span>
-            )}
-          </div>
+            </div>
+          )}
           <button
             type="button"
-            className="btn btn-ghost px-2"
+            className="btn btn-ghost min-h-[38px] min-w-[38px] px-2"
             onClick={() => setCollapsed((v) => !v)}
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
             title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
           >
-            <IconPanelCollapse size={17} />
+            <IconPanelCollapse size={18} />
           </button>
         </div>
 

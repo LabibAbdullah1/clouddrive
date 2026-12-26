@@ -87,10 +87,9 @@ export function FileTable({
           <thead>
             <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-xs font-medium text-[var(--text-muted)]">
               {showCheckboxes && (
-                <th className="w-10 py-2.5 pl-4 pr-1">
+                <th className="w-10 rounded-tl-[var(--radius-md)] py-2.5 pl-4 pr-1">
                   <input
                     type="checkbox"
-                    className="h-4 w-4 rounded"
                     aria-label="Pilih semua file di halaman ini"
                     checked={allChecked}
                     disabled={selectableIds.length === 0}
@@ -98,10 +97,10 @@ export function FileTable({
                   />
                 </th>
               )}
-              <th className="px-3 py-2.5">Nama</th>
+              <th className={`px-3 py-2.5 ${showCheckboxes ? '' : 'rounded-tl-[var(--radius-md)]'}`}>Nama</th>
               <th className="w-24 px-3 py-2.5 text-right">Ukuran</th>
               <th className="hidden w-40 px-3 py-2.5 md:table-cell">Diperbarui</th>
-              <th className="w-14 py-2.5 pr-3 text-right">
+              <th className="w-14 rounded-tr-[var(--radius-md)] py-2.5 pr-3 text-right">
                 <span className="sr-only">Aksi</span>
               </th>
             </tr>
