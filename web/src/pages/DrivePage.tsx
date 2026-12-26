@@ -533,7 +533,7 @@ export function DrivePage({
           </nav>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <input
             ref={fileInputRef}
             type="file"
@@ -605,13 +605,25 @@ export function DrivePage({
           <input
             type="search"
             className="input pl-9"
-            placeholder="Cari file atau folder..."
+            placeholder="Cari file atau folder"
             value={query}
             onChange={(ev) => setQuery(ev.target.value)}
             aria-label="Cari file atau folder"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn min-h-[44px] px-3 text-xs sm:min-h-[38px]"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Cari cepat file dan folder"
+          >
+            <IconSearch size={15} />
+            <span className="sm:hidden">Cari cepat</span>
+            <kbd className="mono hidden rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)] sm:inline">
+              Ctrl+K
+            </kbd>
+          </button>
           <CustomSelect<TypeFilter>
             compact
             value={typeFilter}

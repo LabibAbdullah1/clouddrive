@@ -226,6 +226,7 @@ export function AppShell({
         >
           <div
             className="overlay-backdrop fixed inset-0"
+            aria-hidden="true"
             onClick={() => {
               setDrawerOpen(false);
               menuBtnRef.current?.focus();

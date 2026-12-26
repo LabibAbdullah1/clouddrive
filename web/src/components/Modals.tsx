@@ -30,7 +30,7 @@ export function ModalFrame({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="overlay-backdrop fixed inset-0" onClick={onClose} />
+      <div className="overlay-backdrop fixed inset-0" aria-hidden="true" onClick={onClose} />
       <div
         className={`safe-pb relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)] sm:rounded-[var(--radius-lg)] ${
           wide ? 'sm:max-w-4xl' : 'sm:max-w-md'

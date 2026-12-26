@@ -47,7 +47,7 @@ export function ActionMenu({
       <button
         ref={btnRef}
         type="button"
-        className="btn btn-ghost min-h-[36px] min-w-[36px] px-1.5 sm:min-h-[34px] sm:min-w-[34px]"
+        className="btn btn-ghost min-h-[44px] min-w-[44px] px-1.5 sm:min-h-[34px] sm:min-w-[34px]"
         onClick={(ev) => {
           ev.stopPropagation();
           setOpen((v) => !v);
@@ -71,7 +71,7 @@ export function ActionMenu({
               key={item.label}
               type="button"
               role="menuitem"
-              className={`flex min-h-[40px] w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors sm:min-h-[36px] ${
+              className={`flex min-h-[44px] w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors sm:min-h-[36px] ${
                 item.danger
                   ? 'text-[var(--danger)] hover:bg-[var(--danger-soft)]'
                   : 'text-[var(--text)] hover:bg-[var(--surface-subtle)]'

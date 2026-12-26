@@ -107,7 +107,7 @@ export function SecurityPage() {
                   </code>
                   <button
                     type="button"
-                    className="btn min-h-[38px] text-xs"
+                    className="btn min-h-[44px] text-xs sm:min-h-[38px]"
                     onClick={() => void navigator.clipboard.writeText(setupData.secret).catch(() => {})}
                   >
                     <IconCopy size={15} />
@@ -222,7 +222,7 @@ export function SecurityPage() {
                     {!d.is_current && (
                       <button
                         type="button"
-                        className="btn btn-danger min-h-[36px] text-xs"
+                        className="btn btn-danger min-h-[44px] text-xs sm:min-h-[36px]"
                         onClick={async () => {
                           await revokeDevice(d.client_id);
                           await load();

@@ -35,11 +35,11 @@ export function BulkActionBar({
           {count} item dipilih
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
         {dlCount > 0 && (
           <button
             type="button"
-            className="btn min-h-[36px] px-3 text-xs"
+            className="btn min-h-[44px] px-3 text-xs sm:min-h-[36px]"
             disabled={busy}
             onClick={onDownload}
           >
@@ -50,7 +50,7 @@ export function BulkActionBar({
         {canEdit && onCut && (
           <button
             type="button"
-            className="btn min-h-[36px] px-3 text-xs"
+            className="btn min-h-[44px] px-3 text-xs sm:min-h-[36px]"
             disabled={busy}
             onClick={onCut}
           >
@@ -61,7 +61,7 @@ export function BulkActionBar({
         {canEdit && onCopy && (
           <button
             type="button"
-            className="btn min-h-[36px] px-3 text-xs"
+            className="btn min-h-[44px] px-3 text-xs sm:min-h-[36px]"
             disabled={busy}
             onClick={onCopy}
           >
@@ -72,7 +72,7 @@ export function BulkActionBar({
         {canEdit && onDelete && (
           <button
             type="button"
-            className="btn btn-danger min-h-[36px] px-3 text-xs"
+            className="btn btn-danger min-h-[44px] px-3 text-xs sm:min-h-[36px]"
             disabled={busy}
             onClick={onDelete}
           >
@@ -82,7 +82,7 @@ export function BulkActionBar({
         )}
         <button
           type="button"
-          className="btn btn-ghost min-h-[36px] px-2 text-xs"
+          className="btn btn-ghost min-h-[44px] min-w-[44px] px-2 text-xs sm:min-h-[36px] sm:min-w-0"
           disabled={busy}
           onClick={onClear}
           aria-label="Batal pilih"

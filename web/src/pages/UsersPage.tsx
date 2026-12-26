@@ -131,7 +131,7 @@ export function UsersPage({
         <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="surface-card p-3.5">
             <div className="text-xs text-[var(--text-muted)]">Total user</div>
-            <div className="mt-1 text-lg font-semibold">
+            <div className="mt-1 tabular-nums text-lg font-semibold">
               {overview.total_users}
               {overview.suspended_users > 0 && (
                 <span className="ml-1.5 text-xs font-normal text-[var(--danger)]">
@@ -142,15 +142,15 @@ export function UsersPage({
           </div>
           <div className="surface-card p-3.5">
             <div className="text-xs text-[var(--text-muted)]">Total file aktif</div>
-            <div className="mt-1 text-lg font-semibold">{overview.active_files}</div>
+            <div className="mt-1 tabular-nums text-lg font-semibold">{overview.active_files}</div>
           </div>
           <div className="surface-card p-3.5">
             <div className="text-xs text-[var(--text-muted)]">Sesi aktif</div>
-            <div className="mt-1 text-lg font-semibold">{overview.active_devices}</div>
+            <div className="mt-1 tabular-nums text-lg font-semibold">{overview.active_devices}</div>
           </div>
           <div className="surface-card p-3.5">
             <div className="text-xs text-[var(--text-muted)]">Disk tersisa</div>
-            <div className="mt-1 text-lg font-semibold">
+            <div className="mt-1 tabular-nums text-lg font-semibold">
               {overview.disk_total > 0 ? formatBytes(overview.disk_free) : '-'}
             </div>
           </div>

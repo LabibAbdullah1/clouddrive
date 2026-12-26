@@ -40,10 +40,10 @@ export function ClipboardBar({
           {isCut ? 'Potong' : 'Salin'} {total} item. Buka folder tujuan lalu klik Tempel.
         </span>
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         <button
           type="button"
-          className="btn btn-primary min-h-[36px] px-3 text-xs"
+          className="btn btn-primary min-h-[44px] px-3 text-xs sm:min-h-[36px]"
           disabled={busy}
           onClick={onPaste}
         >
@@ -51,7 +51,7 @@ export function ClipboardBar({
         </button>
         <button
           type="button"
-          className="btn btn-ghost min-h-[36px] px-2 text-xs"
+          className="btn btn-ghost min-h-[44px] min-w-[44px] px-2 text-xs sm:min-h-[36px] sm:min-w-0"
           disabled={busy}
           onClick={onCancel}
           aria-label="Batal tempel"

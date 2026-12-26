@@ -46,7 +46,7 @@ export function QuotaBar({
         aria-label="Penggunaan penyimpanan server"
       >
         <div
-          className="h-full rounded transition-all duration-150"
+          className="h-full rounded transition-[width] duration-150 ease-out"
           style={{ width: `${pct}%`, background: barColor }}
         />
       </div>

@@ -72,7 +72,7 @@ export function CustomSelect<T extends string | number = string>({
         aria-label={ariaLabel}
         onClick={() => setOpen((v) => !v)}
         className={`flex w-full items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] text-left text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] ${
-          compact ? 'min-h-[38px] pl-3.5 pr-3 py-1.5 text-xs font-medium' : 'min-h-[42px] pl-3.5 pr-3 py-2 text-sm'
+          compact ? 'min-h-[44px] pl-3.5 pr-3 py-1.5 text-xs font-medium sm:min-h-[38px]' : 'min-h-[44px] pl-3.5 pr-3 py-2 text-sm sm:min-h-[42px]'
         }`}
       >
         <span className="truncate">{current?.label ?? ''}</span>
@@ -105,7 +105,7 @@ export function CustomSelect<T extends string | number = string>({
                     setOpen(false);
                     btnRef.current?.focus();
                   }}
-                  className={`flex min-h-[38px] w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-sm transition-colors ${
+                  className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-sm transition-colors sm:min-h-[38px] ${
                     active
                       ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
                       : 'text-[var(--text)] hover:bg-[var(--surface-subtle)]'

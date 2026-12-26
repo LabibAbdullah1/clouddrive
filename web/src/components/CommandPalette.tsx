@@ -95,7 +95,7 @@ export function CommandPalette({
         aria-label="Cari cepat file dan folder"
         className="surface-card flex w-full max-w-lg flex-col overflow-hidden shadow-[var(--shadow-overlay)]"
       >
-        <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2.5">
+        <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-[var(--focus-ring)]">
           <IconSearch size={18} className="shrink-0 text-[var(--text-muted)]" />
           <input
             ref={inputRef}
@@ -119,7 +119,7 @@ export function CommandPalette({
           />
           <button
             type="button"
-            className="btn btn-ghost min-h-[34px] min-w-[34px] px-1.5"
+            className="btn btn-ghost min-h-[44px] min-w-[44px] px-1.5 sm:min-h-[34px] sm:min-w-[34px]"
             aria-label="Tutup pencarian cepat"
             onClick={onClose}
           >

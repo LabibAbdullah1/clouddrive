@@ -13,7 +13,7 @@ import {
   type ZipEntryItem,
 } from '../lib/api';
 import { baseName, fileExtension, formatBytes, formatDate, previewKind } from '../lib/format';
-import { IconDownload, IconRestore } from '../lib/icons';
+import { IconChevronRight, IconDownload, IconRestore } from '../lib/icons';
 import type { FileItem } from '../lib/types';
 import { ModalFrame } from './Modals';
 
@@ -267,14 +267,14 @@ export function ViewerModal({
             <div className="flex gap-1">
               <button
                 type="button"
-                className={`btn min-h-[30px] px-2.5 text-xs ${tab === 'preview' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
+                className={`btn min-h-[44px] px-2.5 text-xs sm:min-h-[32px] ${tab === 'preview' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
                 onClick={() => setTab('preview')}
               >
                 {isCSV ? 'Tabel' : 'Preview'}
               </button>
               <button
                 type="button"
-                className={`btn min-h-[30px] px-2.5 text-xs ${tab === 'edit' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
+                className={`btn min-h-[44px] px-2.5 text-xs sm:min-h-[32px] ${tab === 'edit' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
                 onClick={() => setTab('edit')}
               >
                 Edit
@@ -284,7 +284,7 @@ export function ViewerModal({
           {enableVersions && kind === 'text' && (
             <button
               type="button"
-              className={`btn min-h-[30px] px-2.5 text-xs ${tab === 'history' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
+              className={`btn min-h-[44px] px-2.5 text-xs sm:min-h-[32px] ${tab === 'history' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
               onClick={() => {
                 setTab('history');
                 void loadVersions();
@@ -296,7 +296,7 @@ export function ViewerModal({
           {enableVersions && (
             <button
               type="button"
-              className={`btn min-h-[30px] px-2.5 text-xs ${tab === 'comments' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
+              className={`btn min-h-[44px] px-2.5 text-xs sm:min-h-[32px] ${tab === 'comments' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
               onClick={() => {
                 setTab('comments');
                 void loadComments();
@@ -399,7 +399,8 @@ export function ViewerModal({
           >
             <input
               className="input flex-1"
-              placeholder="Tulis catatan untuk file ini..."
+              aria-label="Tulis catatan untuk file ini"
+              placeholder="Tulis catatan untuk file ini"
               maxLength={1000}
               value={cmtDraft}
               onChange={(ev) => setCmtDraft(ev.target.value)}
@@ -427,7 +428,7 @@ export function ViewerModal({
                   </div>
                   <button
                     type="button"
-                    className="btn btn-ghost min-h-[32px] px-2 text-xs text-[var(--danger)]"
+                    className="btn btn-ghost min-h-[44px] px-2 text-xs text-[var(--danger)] sm:min-h-[32px]"
                     onClick={async () => {
                       try {
                         await deleteFileComment(file.file_id, c.comment_id);
@@ -472,22 +473,24 @@ export function ViewerModal({
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                className="btn min-h-[40px] px-3 text-xs"
+                className="btn min-h-[44px] px-3 text-xs sm:min-h-[38px]"
                 onClick={onPrev}
                 disabled={!onPrev}
               >
-                ← Sebelumnya
+                <IconChevronRight size={15} className="rotate-180" />
+                <span>Sebelumnya</span>
               </button>
               {galleryLabel && (
-                <span className="text-xs text-[var(--text-muted)]">{galleryLabel}</span>
+                <span className="tabular-nums text-xs text-[var(--text-muted)]">{galleryLabel}</span>
               )}
               <button
                 type="button"
-                className="btn min-h-[40px] px-3 text-xs"
+                className="btn min-h-[44px] px-3 text-xs sm:min-h-[38px]"
                 onClick={onNext}
                 disabled={!onNext}
               >
-                Berikutnya →
+                <span>Berikutnya</span>
+                <IconChevronRight size={15} />
               </button>
             </div>
           )}
@@ -548,7 +551,7 @@ export function ViewerModal({
             {canEdit && onExtracted && (
               <button
                 type="button"
-                className="btn btn-primary min-h-[36px] px-3 text-xs"
+                className="btn btn-primary min-h-[44px] px-3 text-xs sm:min-h-[36px]"
                 disabled={extracting}
                 onClick={async () => {
                   setExtracting(true);

@@ -36,7 +36,7 @@ export function UploadBanner({
             {item.status === 'uploading' && (
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded bg-[var(--surface-subtle)]">
                 <div
-                  className="h-full rounded bg-[var(--accent)] transition-all duration-150"
+                  className="h-full rounded bg-[var(--accent)] transition-[width] duration-150 ease-out"
                   style={{ width: `${item.percent}%` }}
                 />
               </div>
