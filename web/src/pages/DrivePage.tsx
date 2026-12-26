@@ -4,6 +4,7 @@ import {
   createFile,
   createShare,
   deleteFile,
+  downloadSelectedZip,
   fetchAuthenticatedBlobUrl,
   fetchAuthenticatedText,
   fetchDocxPreview,
@@ -22,9 +23,10 @@ import {
   IconUpload,
 } from '../lib/icons';
 import type { DirEntry, FileItem, UploadProgressItem, ViewMode } from '../lib/types';
+import { BulkActionBar } from '../components/BulkActionBar';
 import { FileGrid } from '../components/FileGrid';
 import { FileTable } from '../components/FileTable';
-import { ConfirmModal, CreateShareModal, PromptModal } from '../components/Modals';
+import { ConfirmModal, CreateShareModal, MoveModal, PromptModal } from '../components/Modals';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import { UploadBanner } from '../components/UploadBanner';
 import { ViewerModal } from '../components/ViewerModal';
@@ -89,6 +91,10 @@ export function DrivePage({
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [renaming, setRenaming] = useState<FileItem | null>(null);
   const [deleting, setDeleting] = useState<FileItem | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [movingFiles, setMovingFiles] = useState<FileItem[] | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [sharing, setSharing] = useState<{ label: string; isFolder: boolean; fileId?: string; folderPath?: string } | null>(null);
   const [shareUrlResult, setShareUrlResult] = useState('');
   const [modalBusy, setModalBusy] = useState(false);
@@ -97,6 +103,47 @@ export function DrivePage({
 
   const entries = useMemo(() => buildEntries(files, cwd, query), [files, cwd, query]);
   const crumbs = cwd ? cwd.split('/') : [];
+  const allFolders = useMemo(() => {
+    const set = new Set<string>();
+    for (const f of files) {
+      const parts = f.rel_path.replace(/\\/g, '/').split('/');
+      let cur = '';
+      for (let i = 0; i < parts.length - 1; i++) {
+        cur = cur ? `${cur}/${parts[i]}` : parts[i];
+        if (cur) set.add(cur);
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [files]);
+
+  const selectedFiles = useMemo(
+    () => files.filter((f) => selectedIds.has(f.file_id)),
+    [files, selectedIds],
+  );
+
+  const toggleSelect = (fileId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fileId)) next.delete(fileId);
+      else next.add(fileId);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = (ids: string[], checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) ids.forEach((id) => next.add(id));
+      else ids.forEach((id) => next.delete(id));
+      return next;
+    });
+  };
+
+  const changeCwd = (next: string) => {
+    setCwd(next);
+    setQuery('');
+    setSelectedIds(new Set());
+  };
 
   const handleUploadFiles = (fileList: FileList | File[]) => {
     const arr = Array.from(fileList);
@@ -311,6 +358,30 @@ export function DrivePage({
         onDismiss={(id) => setUploads((prev) => prev.filter((u) => u.id !== id))}
       />
 
+      <BulkActionBar
+        count={selectedFiles.length}
+        canEdit
+        busy={bulkBusy}
+        onClear={() => setSelectedIds(new Set())}
+        onDownload={async () => {
+          if (selectedFiles.length === 1) {
+            await handleDownload(selectedFiles[0]);
+            return;
+          }
+          setBulkBusy(true);
+          try {
+            await downloadSelectedZip(selectedFiles.map((f) => f.file_id));
+          } finally {
+            setBulkBusy(false);
+          }
+        }}
+        onMove={() => {
+          setModalError('');
+          setMovingFiles(selectedFiles);
+        }}
+        onDelete={() => setBulkDeleting(true)}
+      />
+
       {loading && <LoadingState message="Memuat daftar file..." />}
       {!loading && error && <ErrorState message={error} onRetry={() => void onRefresh()} />}
       {!loading && !error && entries.length === 0 && (
@@ -345,15 +416,19 @@ export function DrivePage({
           entries={entries}
           canEdit
           canShare
-          onOpenFolder={(p) => {
-            setCwd(p);
-            setQuery('');
-          }}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
+          onToggleSelectAll={toggleSelectAll}
+          onOpenFolder={changeCwd}
           onOpenFile={setViewing}
           onDownload={(f) => void handleDownload(f)}
           onRename={(f) => {
             setModalError('');
             setRenaming(f);
+          }}
+          onMove={(f) => {
+            setModalError('');
+            setMovingFiles([f]);
           }}
           onShareFile={(f) => {
             setModalError('');
@@ -374,15 +449,18 @@ export function DrivePage({
           entries={entries}
           canEdit
           canShare
-          onOpenFolder={(p) => {
-            setCwd(p);
-            setQuery('');
-          }}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
+          onOpenFolder={changeCwd}
           onOpenFile={setViewing}
           onDownload={(f) => void handleDownload(f)}
           onRename={(f) => {
             setModalError('');
             setRenaming(f);
+          }}
+          onMove={(f) => {
+            setModalError('');
+            setMovingFiles([f]);
           }}
           onShareFile={(f) => {
             setModalError('');
@@ -485,6 +563,59 @@ export function DrivePage({
               await onRefresh();
             } catch (err) {
               setModalError(err instanceof Error ? err.message : 'Gagal mengubah nama.');
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {movingFiles && (
+        <MoveModal
+          count={movingFiles.length}
+          folders={allFolders}
+          currentFolder={cwd}
+          busy={modalBusy}
+          error={modalError}
+          onClose={() => setMovingFiles(null)}
+          onSubmit={async (destFolder) => {
+            setModalBusy(true);
+            setModalError('');
+            try {
+              for (const f of movingFiles) {
+                const target = joinRelPath(destFolder, baseName(f.rel_path));
+                if (target === f.rel_path) continue;
+                await renameFile(f.file_id, target, f.version);
+              }
+              setMovingFiles(null);
+              setSelectedIds(new Set());
+              await onRefresh();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal memindahkan file.');
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {bulkDeleting && (
+        <ConfirmModal
+          title={`Hapus ${selectedFiles.length} file?`}
+          message="Semua file yang dipilih akan dipindahkan ke Sampah dan masih dapat dipulihkan."
+          confirmLabel="Hapus semua"
+          danger
+          busy={modalBusy}
+          onClose={() => setBulkDeleting(false)}
+          onConfirm={async () => {
+            setModalBusy(true);
+            try {
+              for (const f of selectedFiles) {
+                await deleteFile(f.file_id, f.version);
+              }
+              setBulkDeleting(false);
+              setSelectedIds(new Set());
+              await onRefresh();
             } finally {
               setModalBusy(false);
             }

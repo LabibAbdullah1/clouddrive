@@ -175,7 +175,7 @@ export function SharePortalPage({
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--text)]">
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto flex h-14 max-w-[1100px] items-center justify-between gap-3 px-3 sm:px-5">
+        <div className="flex h-14 w-full items-center justify-between gap-3 px-3 sm:px-5 lg:px-7">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-text)]">
               <IconCloud size={18} />
@@ -196,7 +196,7 @@ export function SharePortalPage({
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1100px] flex-1 px-3 py-5 sm:px-5">
+      <main className="w-full flex-1 px-3 py-5 sm:px-5 lg:px-7">
         {loading && <LoadingState message="Memuat konten bersama..." />}
         {!loading && error && <ErrorState message={error} onRetry={() => void load()} />}
 

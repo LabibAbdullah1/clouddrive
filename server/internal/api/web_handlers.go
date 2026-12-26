@@ -309,6 +309,68 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"files": out})
 }
 
+func (s *Server) handleDownloadSelectedZip(w http.ResponseWriter, r *http.Request) {
+	u, _ := userFromContext(r.Context())
+	var req struct {
+		FileIDs []string `json:"file_ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", false)
+		return
+	}
+	if len(req.FileIDs) == 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "file_ids is required", false)
+		return
+	}
+
+	var targets []db.FileRecord
+	seen := make(map[string]bool, len(req.FileIDs))
+	for _, id := range req.FileIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		rec, err := s.db.GetFileByID(r.Context(), id)
+		if err != nil || rec.IsDeleted || isSystemSecretPath(rec.RelPath) || !inScope(u, rec.RelPath) {
+			continue
+		}
+		targets = append(targets, rec)
+	}
+	if len(targets) == 0 {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "no accessible files found", false)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="clouddrive-selected.zip"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	zw := zip.NewWriter(w)
+	defer zw.Close()
+
+	usedNames := make(map[string]int)
+	for _, rec := range targets {
+		f, _, err := s.store.OpenBlob(rec.RelPath)
+		if err != nil {
+			continue
+		}
+		entryName := stripScope(u, rec.RelPath)
+		if cnt := usedNames[entryName]; cnt > 0 {
+			ext := filepath.Ext(entryName)
+			base := strings.TrimSuffix(entryName, ext)
+			entryName = fmt.Sprintf("%s (%d)%s", base, cnt, ext)
+		}
+		usedNames[stripScope(u, rec.RelPath)]++
+		ew, err := zw.Create(entryName)
+		if err != nil {
+			_ = f.Close()
+			continue
+		}
+		_, _ = io.Copy(ew, f)
+		_ = f.Close()
+	}
+}
+
 func (s *Server) handleListTrash(w http.ResponseWriter, r *http.Request) {
 	u, _ := userFromContext(r.Context())
 	files, err := s.db.ListDeletedFiles(r.Context())

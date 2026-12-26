@@ -1,9 +1,16 @@
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  const val = bytes / Math.pow(1024, idx);
-  return `${val >= 100 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
+  let idx = 0;
+  let val = bytes;
+  while (val >= 1000 && idx < units.length - 1) {
+    val /= 1024;
+    idx++;
+  }
+  const rounded = val >= 100 || idx === 0 ? Math.round(val) : Math.round(val * 10) / 10;
+  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(/\.0$/, '');
+  return `${text} ${units[idx]}`;
 }
 
 export function formatDate(iso?: string | null): string {

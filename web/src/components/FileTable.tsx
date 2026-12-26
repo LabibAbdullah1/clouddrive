@@ -4,19 +4,25 @@ import {
   IconEdit,
   IconFile,
   IconFolder,
+  IconFolderMove,
   IconShare,
   IconTrash,
 } from '../lib/icons';
 import type { DirEntry, FileItem } from '../lib/types';
+import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 
 export function FileTable({
   entries,
   canEdit,
   canShare,
+  selectedIds,
+  onToggleSelect,
+  onToggleSelectAll,
   onOpenFolder,
   onOpenFile,
   onDownload,
   onRename,
+  onMove,
   onShareFile,
   onShareFolder,
   onDelete,
@@ -24,25 +30,80 @@ export function FileTable({
   entries: DirEntry[];
   canEdit: boolean;
   canShare: boolean;
+  selectedIds?: Set<string>;
+  onToggleSelect?: (fileId: string) => void;
+  onToggleSelectAll?: (fileIds: string[], checked: boolean) => void;
   onOpenFolder: (path: string) => void;
   onOpenFile: (file: FileItem) => void;
   onDownload: (file: FileItem) => void;
   onRename?: (file: FileItem) => void;
+  onMove?: (file: FileItem) => void;
   onShareFile?: (file: FileItem) => void;
   onShareFolder?: (path: string) => void;
   onDelete?: (file: FileItem) => void;
 }) {
+  const selectableFiles = entries.filter((e): e is Extract<DirEntry, { kind: 'file' }> => e.kind === 'file');
+  const selectableIds = selectableFiles.map((e) => e.file.file_id);
+  const showCheckboxes = Boolean(selectedIds && onToggleSelect);
+  const allChecked =
+    showCheckboxes &&
+    selectableIds.length > 0 &&
+    selectableIds.every((id) => selectedIds!.has(id));
+
+  const folderMenu = (path: string): ActionMenuItem[] => {
+    const items: ActionMenuItem[] = [
+      { label: 'Buka folder', icon: <IconFolder size={15} />, onSelect: () => onOpenFolder(path) },
+    ];
+    if (canShare && onShareFolder) {
+      items.push({ label: 'Bagikan', icon: <IconShare size={15} />, onSelect: () => onShareFolder(path) });
+    }
+    return items;
+  };
+
+  const fileMenu = (f: FileItem): ActionMenuItem[] => {
+    const items: ActionMenuItem[] = [
+      { label: 'Buka', icon: <IconFile size={15} />, onSelect: () => onOpenFile(f) },
+      { label: 'Download', icon: <IconDownload size={15} />, onSelect: () => onDownload(f) },
+    ];
+    if (canEdit && onRename) {
+      items.push({ label: 'Ubah nama', icon: <IconEdit size={15} />, onSelect: () => onRename(f) });
+    }
+    if (canEdit && onMove) {
+      items.push({ label: 'Pindahkan', icon: <IconFolderMove size={15} />, onSelect: () => onMove(f) });
+    }
+    if (canShare && onShareFile) {
+      items.push({ label: 'Bagikan', icon: <IconShare size={15} />, onSelect: () => onShareFile(f) });
+    }
+    if (canEdit && onDelete) {
+      items.push({ label: 'Hapus', icon: <IconTrash size={15} />, danger: true, onSelect: () => onDelete(f) });
+    }
+    return items;
+  };
+
   return (
-    <div className="surface-card overflow-hidden">
-      {/* Desktop & tablet table */}
-      <div className="hidden overflow-x-auto sm:block">
+    <div className="surface-card overflow-visible">
+      <div className="hidden sm:block">
         <table className="w-full border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-xs font-medium text-[var(--text-muted)]">
-              <th className="px-4 py-2.5">Nama</th>
-              <th className="w-28 px-3 py-2.5">Ukuran</th>
+              {showCheckboxes && (
+                <th className="w-10 py-2.5 pl-4 pr-1">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded"
+                    aria-label="Pilih semua file di halaman ini"
+                    checked={allChecked}
+                    disabled={selectableIds.length === 0}
+                    onChange={(ev) => onToggleSelectAll?.(selectableIds, ev.target.checked)}
+                  />
+                </th>
+              )}
+              <th className="px-3 py-2.5">Nama</th>
+              <th className="w-24 px-3 py-2.5 text-right">Ukuran</th>
               <th className="hidden w-40 px-3 py-2.5 md:table-cell">Diperbarui</th>
-              <th className="w-[260px] px-4 py-2.5 text-right">Aksi</th>
+              <th className="w-14 py-2.5 pr-3 text-right">
+                <span className="sr-only">Aksi</span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]">
@@ -53,53 +114,51 @@ export function FileTable({
                     key={`dir:${entry.path}`}
                     className="transition-colors hover:bg-[var(--surface-subtle)]"
                   >
-                    <td className="px-4 py-2.5">
+                    {showCheckboxes && <td className="py-2.5 pl-4 pr-1" />}
+                    <td className="min-w-0 px-3 py-2.5">
                       <button
                         type="button"
                         onClick={() => onOpenFolder(entry.path)}
-                        className="flex w-full items-center gap-2.5 text-left font-medium text-[var(--text)]"
+                        className="flex w-full min-w-0 items-center gap-2.5 text-left font-medium text-[var(--text)]"
                       >
                         <IconFolder size={18} className="shrink-0 text-[var(--accent)]" />
                         <span className="truncate">{entry.name}</span>
                       </button>
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-[var(--text-muted)]">
+                    <td className="px-3 py-2.5 text-right text-xs text-[var(--text-muted)]">
                       {entry.count} item
                     </td>
                     <td className="hidden px-3 py-2.5 text-xs text-[var(--text-muted)] md:table-cell">
                       Folder
                     </td>
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          className="btn min-h-[34px] px-3 text-xs"
-                          onClick={() => onOpenFolder(entry.path)}
-                        >
-                          Buka
-                        </button>
-                        {canShare && onShareFolder && (
-                          <button
-                            type="button"
-                            className="btn btn-primary min-h-[34px] px-3 text-xs"
-                            onClick={() => onShareFolder(entry.path)}
-                          >
-                            Bagikan
-                          </button>
-                        )}
-                      </div>
+                    <td className="py-2 pr-3 text-right">
+                      <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
                     </td>
                   </tr>
                 );
               }
 
               const f = entry.file;
+              const isSelected = Boolean(selectedIds?.has(f.file_id));
               return (
                 <tr
                   key={`file:${f.file_id}`}
-                  className="transition-colors hover:bg-[var(--surface-subtle)]"
+                  className={`transition-colors ${
+                    isSelected ? 'bg-[var(--accent-soft)]/55' : 'hover:bg-[var(--surface-subtle)]'
+                  }`}
                 >
-                  <td className="px-4 py-2.5">
+                  {showCheckboxes && (
+                    <td className="py-2.5 pl-4 pr-1">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded"
+                        checked={isSelected}
+                        aria-label={`Pilih ${entry.name}`}
+                        onChange={() => onToggleSelect?.(f.file_id)}
+                      />
+                    </td>
+                  )}
+                  <td className="min-w-0 px-3 py-2.5">
                     <button
                       type="button"
                       onClick={() => onOpenFile(f)}
@@ -109,64 +168,14 @@ export function FileTable({
                       <span className="truncate">{entry.name}</span>
                     </button>
                   </td>
-                  <td className="px-3 py-2.5 text-xs text-[var(--text-muted)]">
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs text-[var(--text-muted)]">
                     {formatBytes(f.size_bytes)}
                   </td>
-                  <td className="hidden px-3 py-2.5 text-xs text-[var(--text-muted)] md:table-cell">
+                  <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs text-[var(--text-muted)] md:table-cell">
                     {formatDate(f.updated_at)}
                   </td>
-                  <td className="px-4 py-2.5">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        className="btn min-h-[34px] px-2.5 text-xs"
-                        onClick={() => onOpenFile(f)}
-                      >
-                        Buka
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost min-h-[34px] px-2"
-                        onClick={() => onDownload(f)}
-                        aria-label={`Download ${entry.name}`}
-                        title="Download"
-                      >
-                        <IconDownload size={16} />
-                      </button>
-                      {canEdit && onRename && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost min-h-[34px] px-2"
-                          onClick={() => onRename(f)}
-                          aria-label={`Ubah nama ${entry.name}`}
-                          title="Ubah nama"
-                        >
-                          <IconEdit size={16} />
-                        </button>
-                      )}
-                      {canShare && onShareFile && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost min-h-[34px] px-2 text-[var(--accent)]"
-                          onClick={() => onShareFile(f)}
-                          aria-label={`Bagikan ${entry.name}`}
-                          title="Bagikan"
-                        >
-                          <IconShare size={16} />
-                        </button>
-                      )}
-                      {canEdit && onDelete && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost min-h-[34px] px-2 text-[var(--danger)]"
-                          onClick={() => onDelete(f)}
-                          aria-label={`Hapus ${entry.name}`}
-                          title="Hapus"
-                        >
-                          <IconTrash size={16} />
-                        </button>
-                      )}
-                    </div>
+                  <td className="py-2 pr-3 text-right">
+                    <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
                   </td>
                 </tr>
               );
@@ -175,115 +184,64 @@ export function FileTable({
         </table>
       </div>
 
-      {/* Mobile stacked cards */}
+      {/* Mobile stacked rows */}
       <ul className="m-0 divide-y divide-[var(--border)] p-0 list-none sm:hidden">
         {entries.map((entry) => {
           if (entry.kind === 'folder') {
             return (
-              <li key={`m-dir:${entry.path}`} className="p-3.5">
-                <div className="flex items-start gap-3">
-                  <IconFolder size={20} className="mt-0.5 shrink-0 text-[var(--accent)]" />
+              <li key={`m-dir:${entry.path}`} className="flex items-center gap-2.5 px-3 py-3">
+                <button
+                  type="button"
+                  onClick={() => onOpenFolder(entry.path)}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <IconFolder size={20} className="shrink-0 text-[var(--accent)]" />
                   <div className="min-w-0 flex-1">
-                    <button
-                      type="button"
-                      onClick={() => onOpenFolder(entry.path)}
-                      className="w-full break-words text-left text-[15px] font-medium text-[var(--text)]"
-                    >
+                    <p className="m-0 truncate text-[15px] font-medium text-[var(--text)]">
                       {entry.name}
-                    </button>
+                    </p>
                     <p className="mt-0.5 mb-0 text-xs text-[var(--text-muted)]">
                       Folder · {entry.count} item
                     </p>
                   </div>
-                </div>
-                <div className="mt-3 flex gap-2">
-                  <button
-                    type="button"
-                    className="btn flex-1 text-sm"
-                    onClick={() => onOpenFolder(entry.path)}
-                  >
-                    Buka
-                  </button>
-                  {canShare && onShareFolder && (
-                    <button
-                      type="button"
-                      className="btn btn-primary flex-1 text-sm"
-                      onClick={() => onShareFolder(entry.path)}
-                    >
-                      Bagikan
-                    </button>
-                  )}
-                </div>
+                </button>
+                <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
               </li>
             );
           }
 
           const f = entry.file;
+          const isSelected = Boolean(selectedIds?.has(f.file_id));
           return (
-            <li key={`m-file:${f.file_id}`} className="p-3.5">
-              <div className="flex items-start gap-3">
-                <IconFile size={20} className="mt-0.5 shrink-0 text-[var(--text-muted)]" />
+            <li
+              key={`m-file:${f.file_id}`}
+              className={`flex items-center gap-2 px-3 py-3 ${isSelected ? 'bg-[var(--accent-soft)]/55' : ''}`}
+            >
+              {showCheckboxes && (
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 shrink-0 rounded"
+                  checked={isSelected}
+                  aria-label={`Pilih ${entry.name}`}
+                  onChange={() => onToggleSelect?.(f.file_id)}
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => onOpenFile(f)}
+                className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+              >
+                <IconFile size={20} className="shrink-0 text-[var(--text-muted)]" />
                 <div className="min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={() => onOpenFile(f)}
-                    className="w-full break-words text-left text-[15px] font-medium text-[var(--text)]"
-                  >
+                  <p className="m-0 truncate text-[15px] font-medium text-[var(--text)]">
                     {entry.name}
-                  </button>
+                  </p>
                   <p className="mt-0.5 mb-0 text-xs text-[var(--text-muted)]">
                     {formatBytes(f.size_bytes)}
-                    {f.updated_at ? ` · ${formatDate(f.updated_at)}` : ''}
                   </p>
                 </div>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="btn flex-1 text-sm"
-                  onClick={() => onOpenFile(f)}
-                >
-                  Buka
-                </button>
-                <button
-                  type="button"
-                  className="btn px-3"
-                  onClick={() => onDownload(f)}
-                  aria-label={`Download ${entry.name}`}
-                >
-                  <IconDownload size={17} />
-                </button>
-                {canEdit && onRename && (
-                  <button
-                    type="button"
-                    className="btn px-3"
-                    onClick={() => onRename(f)}
-                    aria-label={`Ubah nama ${entry.name}`}
-                  >
-                    <IconEdit size={17} />
-                  </button>
-                )}
-                {canShare && onShareFile && (
-                  <button
-                    type="button"
-                    className="btn px-3 text-[var(--accent)]"
-                    onClick={() => onShareFile(f)}
-                    aria-label={`Bagikan ${entry.name}`}
-                  >
-                    <IconShare size={17} />
-                  </button>
-                )}
-                {canEdit && onDelete && (
-                  <button
-                    type="button"
-                    className="btn btn-danger px-3"
-                    onClick={() => onDelete(f)}
-                    aria-label={`Hapus ${entry.name}`}
-                  >
-                    <IconTrash size={17} />
-                  </button>
-                )}
-              </div>
+              </button>
+              <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
             </li>
           );
         })}

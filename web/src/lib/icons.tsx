@@ -259,3 +259,23 @@ export function IconKey(props: IconProps) {
     </IconBase>
   );
 }
+
+export function IconMoreVertical(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <circle cx="12" cy="5.5" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="18.5" r="1.25" fill="currentColor" stroke="none" />
+    </IconBase>
+  );
+}
+
+export function IconFolderMove(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4.2l1.8 2h9A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5Z" />
+      <path d="M9.5 13.5h5" />
+      <path d="m12.5 11.5 2 2-2 2" />
+    </IconBase>
+  );
+}

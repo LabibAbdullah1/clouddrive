@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+﻿import { useEffect, useState, type ReactNode } from 'react';
 import { IconClose, IconCopy } from '../lib/icons';
 import type { ShareLinkItem } from '../lib/types';
 
@@ -145,7 +145,6 @@ export function PromptModal({
     </ModalFrame>
   );
 }
-
 export function CreateShareModal({
   targetLabel,
   isFolder,
@@ -298,7 +297,6 @@ export function CreateShareModal({
     </ModalFrame>
   );
 }
-
 export function ManageShareModal({
   share,
   busy,
@@ -388,6 +386,82 @@ export function ManageShareModal({
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
             {busy ? 'Menyimpan...' : 'Simpan perubahan'}
+          </button>
+        </div>
+      </form>
+    </ModalFrame>
+  );
+}
+export function MoveModal({
+  count,
+  folders,
+  currentFolder,
+  busy,
+  error,
+  onSubmit,
+  onClose,
+}: {
+  count: number;
+  folders: string[];
+  currentFolder: string;
+  busy: boolean;
+  error?: string;
+  onSubmit: (destFolder: string) => void;
+  onClose: () => void;
+}) {
+  const [dest, setDest] = useState(currentFolder);
+
+  return (
+    <ModalFrame title={`Pindahkan ${count} file`} onClose={onClose}>
+      <form
+        className="flex flex-col gap-3.5"
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          onSubmit(dest.trim().replace(/^\/+|\/+$/g, ''));
+        }}
+      >
+        <div>
+          <label htmlFor="move-dest" className="mb-1.5 block text-sm font-medium">
+            Folder tujuan
+          </label>
+          <input
+            id="move-dest"
+            className="input"
+            placeholder="Kosongkan untuk Root (mis: Dokumen/2026)"
+            value={dest}
+            onChange={(ev) => setDest(ev.target.value)}
+            autoFocus
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            className={`btn min-h-[34px] px-2.5 text-xs ${dest === '' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
+            onClick={() => setDest('')}
+          >
+            Root (/)
+          </button>
+          {folders.slice(0, 12).map((fp) => (
+            <button
+              key={fp}
+              type="button"
+              className={`btn min-h-[34px] px-2.5 text-xs ${dest === fp ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
+              onClick={() => setDest(fp)}
+            >
+              {fp}
+            </button>
+          ))}
+        </div>
+
+        {error && <p className="m-0 text-xs text-[var(--danger)]">{error}</p>}
+
+        <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            Batal
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Memindahkan...' : 'Pindahkan di sini'}
           </button>
         </div>
       </form>

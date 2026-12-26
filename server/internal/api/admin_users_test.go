@@ -193,4 +193,14 @@ func TestMultiUserStrictIsolationAndQuota(t *testing.T) {
 		t.Fatalf("revoked token after password reset = %d, want 401", rec.Code)
 	}
 	_ = doLogin(t, srv, "budi", "newbudipass999", "budi-laptop-2")
+
+	// Bulk download-zip must only include files within the caller's scope.
+	budiTok2 := doLogin(t, srv, "budi", "newbudipass999", "budi-laptop-3")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPost, "/api/v1/files/download-zip", budiTok2, map[string]any{
+		"file_ids": []string{adminFile.FileID},
+	}))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("budi download-zip admin file = %d, want 404", rec.Code)
+	}
 }

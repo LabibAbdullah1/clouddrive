@@ -275,6 +275,27 @@ export async function fetchAuthenticatedBlobUrl(url: string): Promise<string> {
   return URL.createObjectURL(blob);
 }
 
+export async function downloadSelectedZip(fileIds: string[]): Promise<void> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  const token = getToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const res = await fetch('/api/v1/files/download-zip', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ file_ids: fileIds }),
+  });
+  if (!res.ok) throw new ApiError(res.status, await parseErrorMessage(res));
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'clouddrive-selected.zip';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export async function fetchAuthenticatedText(url: string): Promise<string> {
   const headers = new Headers();
   const token = getToken();
