@@ -146,6 +146,9 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("POST /api/v1/shares", s.requireAuth(s.handleCreateShare))
 	s.mux.HandleFunc("GET /api/v1/shares", s.requireAuth(s.handleListShares))
+	s.mux.HandleFunc("POST /api/v1/shares/claim", s.requireAuth(s.handleClaimShare))
+	s.mux.HandleFunc("GET /api/v1/shares/received", s.requireAuth(s.handleListReceivedShares))
+	s.mux.HandleFunc("DELETE /api/v1/shares/received/{share_id}", s.requireAuth(s.handleRemoveReceivedShare))
 	s.mux.HandleFunc("PATCH /api/v1/shares/{share_id}", s.requireAuth(s.handleUpdateShare))
 	s.mux.HandleFunc("DELETE /api/v1/shares/{share_id}", s.requireAuth(s.handleRevokeShare))
 

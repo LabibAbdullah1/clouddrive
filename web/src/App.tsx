@@ -29,6 +29,7 @@ import { AuditPage } from './pages/AuditPage';
 import { DrivePage } from './pages/DrivePage';
 import { LoginPage } from './pages/LoginPage';
 import { SecurityPage } from './pages/SecurityPage';
+import { SharedWithMePage } from './pages/SharedWithMePage';
 import { SharePortalPage } from './pages/SharePortalPage';
 import { SharesPage } from './pages/SharesPage';
 import { TrashPage } from './pages/TrashPage';
@@ -256,6 +257,7 @@ export function App() {
           onCreatedShare={refreshShares}
         />
       )}
+      {section === 'shared-with-me' && <SharedWithMePage />}
       {section === 'shares' && (
         <SharesPage
           shares={shares}

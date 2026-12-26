@@ -1,6 +1,18 @@
 export type ThemeMode = 'light' | 'dark';
 export type ViewMode = 'list' | 'grid';
-export type NavSection = 'drive' | 'shares' | 'trash' | 'security' | 'users' | 'audit';
+export type NavSection = 'drive' | 'shared-with-me' | 'shares' | 'trash' | 'security' | 'users' | 'audit';
+
+export interface ReceivedShareItem {
+  share_id: string;
+  name: string;
+  is_folder: boolean;
+  permission: 'viewer' | 'editor';
+  owner_username: string;
+  share_path: string;
+  has_password: boolean;
+  expires_at?: string | null;
+  saved_at: string;
+}
 
 export interface DeviceItem {
   client_id: string;

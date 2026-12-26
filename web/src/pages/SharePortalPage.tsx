@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ApiError,
+  claimShare,
   fetchShareData,
+  getToken,
+  loginAdmin,
   shareCreateFile,
   shareDeleteFile,
   shareFetchDocxPreview,
@@ -42,7 +46,7 @@ import type {
 import { CustomSelect } from '../components/CustomSelect';
 import { FileGrid } from '../components/FileGrid';
 import { FileTable } from '../components/FileTable';
-import { ConfirmModal, PromptModal } from '../components/Modals';
+import { ConfirmModal, ModalFrame, PromptModal } from '../components/Modals';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import { UploadBanner } from '../components/UploadBanner';
 import { ViewerModal } from '../components/ViewerModal';
@@ -137,6 +141,15 @@ export function SharePortalPage({
   const [deleting, setDeleting] = useState<FileItem | null>(null);
   const [modalBusy, setModalBusy] = useState(false);
   const [modalError, setModalError] = useState('');
+  const [hasToken, setHasToken] = useState(() => Boolean(getToken()));
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginUser, setLoginUser] = useState('');
+  const [loginPass, setLoginPass] = useState('');
+  const [loginTotp, setLoginTotp] = useState('');
+  const [needTotp, setNeedTotp] = useState(false);
+  const [loginErr, setLoginErr] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const canEdit = permission === 'editor';
@@ -169,6 +182,16 @@ export function SharePortalPage({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Auto-save share link into "Dibagikan ke saya" if visitor is signed in on this browser.
+  useEffect(() => {
+    if (!getToken()) return;
+    claimShare(cfg)
+      .then((res) => {
+        if (res.saved) setSavedNotice(true);
+      })
+      .catch(() => {});
+  }, [cfg]);
 
   const entries = useMemo(
     () => buildShareEntries(files, knownFolders, cwd, sortBy, typeFilter),
@@ -241,14 +264,32 @@ export function SharePortalPage({
               {canEdit ? 'Editor' : 'Viewer'}
             </span>
           </div>
-          <button
-            type="button"
-            className="btn btn-ghost tap-target px-2"
-            onClick={onToggleTheme}
-            aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-          >
-            {theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
-          </button>
+          <div className="flex items-center gap-2">
+            {savedNotice ? (
+              <span className="hidden rounded border border-[var(--border)] bg-[var(--ok-soft)] px-2.5 py-1 text-xs font-medium text-[var(--ok)] sm:inline-flex">
+                Tersimpan di Dibagikan ke saya
+              </span>
+            ) : !hasToken ? (
+              <button
+                type="button"
+                className="btn min-h-[34px] px-3 text-xs"
+                onClick={() => {
+                  setLoginErr('');
+                  setLoginOpen(true);
+                }}
+              >
+                Simpan ke akun saya
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-ghost tap-target px-2"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+            >
+              {theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -559,6 +600,90 @@ export function SharePortalPage({
             }
           }}
         />
+      )}
+
+      {loginOpen && (
+        <ModalFrame title="Masuk untuk menyimpan ke akun" onClose={() => setLoginOpen(false)}>
+          <form
+            className="flex flex-col gap-3.5"
+            onSubmit={async (ev) => {
+              ev.preventDefault();
+              setLoginBusy(true);
+              setLoginErr('');
+              try {
+                await loginAdmin(loginUser.trim(), loginPass, needTotp ? loginTotp : undefined);
+                setHasToken(true);
+                const res = await claimShare(cfg);
+                if (res.saved) setSavedNotice(true);
+                setLoginOpen(false);
+              } catch (err) {
+                if (err instanceof ApiError && err.code === 'TOTP_REQUIRED') {
+                  setNeedTotp(true);
+                  setLoginErr('Masukkan kode 2FA 6 digit.');
+                } else {
+                  setLoginErr(err instanceof Error ? err.message : 'Gagal masuk.');
+                }
+              } finally {
+                setLoginBusy(false);
+              }
+            }}
+          >
+            <p className="m-0 text-xs text-[var(--text-muted)]">
+              Item ini akan otomatis masuk ke menu <strong>Dibagikan ke saya</strong> pada akun Anda.
+            </p>
+            <div>
+              <label htmlFor="sh-login-u" className="mb-1 block text-sm font-medium">
+                Username
+              </label>
+              <input
+                id="sh-login-u"
+                className="input"
+                value={loginUser}
+                onChange={(ev) => setLoginUser(ev.target.value)}
+                required
+                autoFocus
+              />
+            </div>
+            <div>
+              <label htmlFor="sh-login-p" className="mb-1 block text-sm font-medium">
+                Password
+              </label>
+              <input
+                id="sh-login-p"
+                type="password"
+                className="input"
+                value={loginPass}
+                onChange={(ev) => setLoginPass(ev.target.value)}
+                required
+              />
+            </div>
+            {needTotp && (
+              <div>
+                <label htmlFor="sh-login-t" className="mb-1 block text-sm font-medium">
+                  Kode 2FA (6 digit)
+                </label>
+                <input
+                  id="sh-login-t"
+                  className="input mono"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={loginTotp}
+                  onChange={(ev) => setLoginTotp(ev.target.value)}
+                  required
+                />
+              </div>
+            )}
+            {loginErr && <p className="m-0 text-xs text-[var(--danger)]">{loginErr}</p>}
+            <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button type="button" className="btn" onClick={() => setLoginOpen(false)} disabled={loginBusy}>
+                Batal
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={loginBusy}>
+                {loginBusy ? 'Memproses...' : 'Masuk & Simpan'}
+              </button>
+            </div>
+          </form>
+        </ModalFrame>
       )}
 
       {deleting && (

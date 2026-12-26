@@ -20,6 +20,7 @@ import { QuotaBar } from './QuotaBar';
 
 const BASE_NAV_ITEMS: { id: NavSection; label: string; icon: typeof IconFolder; adminOnly?: boolean }[] = [
   { id: 'drive', label: 'File saya', icon: IconFolder },
+  { id: 'shared-with-me', label: 'Dibagikan ke saya', icon: IconUsers },
   { id: 'shares', label: 'Link bersama', icon: IconShare },
   { id: 'trash', label: 'Sampah', icon: IconTrash },
   { id: 'security', label: 'Keamanan', icon: IconShield },

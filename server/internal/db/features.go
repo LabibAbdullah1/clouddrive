@@ -223,3 +223,100 @@ func (s *Store) GetLatestOriginByPrefix(ctx context.Context, folderPrefix string
 	}
 	return
 }
+
+type ReceivedShare struct {
+	ShareID       string     `json:"share_id"`
+	Name          string     `json:"name"`
+	IsFolder      bool       `json:"is_folder"`
+	Permission    string     `json:"permission"`
+	OwnerUsername string     `json:"owner_username"`
+	SharePath     string     `json:"share_path"`
+	HasPassword   bool       `json:"has_password"`
+	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
+	SavedAt       time.Time  `json:"saved_at"`
+}
+
+func (s *Store) SaveSharedWithMe(ctx context.Context, userID, shareID string) error {
+	_, err := s.sql.ExecContext(ctx, `
+		INSERT INTO saved_shares (user_id, share_id, saved_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT(user_id, share_id) DO UPDATE SET saved_at = excluded.saved_at
+	`, userID, shareID, nowRFC3339())
+	return err
+}
+
+func (s *Store) RemoveSharedWithMe(ctx context.Context, userID, shareID string) error {
+	_, err := s.sql.ExecContext(ctx,
+		`DELETE FROM saved_shares WHERE user_id = ? AND share_id = ?`,
+		userID, shareID,
+	)
+	return err
+}
+
+func (s *Store) ListSharedWithMe(ctx context.Context, userID string) ([]ReceivedShare, error) {
+	rows, err := s.sql.QueryContext(ctx, `
+		SELECT sl.share_id, sl.folder_path, f.rel_path, sl.permission, u.username,
+			sl.share_path, sl.password_hash, sl.expires_at, sl.download_count,
+			sl.max_downloads, ss.saved_at
+		FROM saved_shares ss
+		JOIN share_links sl ON sl.share_id = ss.share_id
+		JOIN users u ON u.user_id = sl.created_by
+		LEFT JOIN files f ON f.file_id = sl.file_id
+		WHERE ss.user_id = ?
+			AND sl.revoked_at IS NULL
+			AND (sl.folder_path IS NOT NULL AND sl.folder_path != '' OR f.is_deleted = 0)
+		ORDER BY ss.saved_at DESC
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	now := time.Now().UTC()
+	var out []ReceivedShare
+	for rows.Next() {
+		var item ReceivedShare
+		var folderPath, relPath, pwHash, expires sql.NullString
+		var downloadCount, maxDownloads int64
+		var saved string
+		if err := rows.Scan(
+			&item.ShareID, &folderPath, &relPath, &item.Permission, &item.OwnerUsername,
+			&item.SharePath, &pwHash, &expires, &downloadCount, &maxDownloads, &saved,
+		); err != nil {
+			return nil, err
+		}
+		if expires.Valid && expires.String != "" {
+			if t, pErr := time.Parse(time.RFC3339Nano, expires.String); pErr == nil {
+				if now.After(t) {
+					continue
+				}
+				item.ExpiresAt = &t
+			}
+		}
+		if maxDownloads > 0 && downloadCount >= maxDownloads {
+			continue
+		}
+		if folderPath.Valid && folderPath.String != "" {
+			item.IsFolder = true
+			item.Name = folderPath.String
+		} else if relPath.Valid {
+			item.Name = relPath.String
+		}
+		if idx := lastSlash(item.Name); idx >= 0 {
+			item.Name = item.Name[idx+1:]
+		}
+		item.HasPassword = pwHash.Valid && pwHash.String != ""
+		item.SavedAt, _ = time.Parse(time.RFC3339Nano, saved)
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func lastSlash(p string) int {
+	for i := len(p) - 1; i >= 0; i-- {
+		if p[i] == '/' || p[i] == '\\' {
+			return i
+		}
+	}
+	return -1
+}

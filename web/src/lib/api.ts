@@ -3,6 +3,7 @@ import type {
   DeviceItem,
   FileItem,
   ManagedUser,
+  ReceivedShareItem,
   ShareBootstrap,
   ShareLinkItem,
   StorageQuota,
@@ -449,6 +450,28 @@ export async function updateShare(
 
 export async function revokeShare(shareId: string): Promise<void> {
   await request(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: 'DELETE' });
+}
+
+export async function claimShare(cfg: ShareBootstrap): Promise<{ saved: boolean; reason?: string }> {
+  const params = new URLSearchParams(cfg.query);
+  return request('/api/v1/shares/claim', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token: cfg.token,
+      exp: params.get('exp') || '',
+      sig: params.get('sig') || '',
+    }),
+  });
+}
+
+export async function fetchReceivedShares(): Promise<ReceivedShareItem[]> {
+  const data = await request<{ shares?: ReceivedShareItem[] }>('/api/v1/shares/received');
+  return Array.isArray(data.shares) ? data.shares : [];
+}
+
+export async function removeReceivedShare(shareId: string): Promise<void> {
+  await request(`/api/v1/shares/received/${encodeURIComponent(shareId)}`, { method: 'DELETE' });
 }
 
 export function shareUrl(cfg: ShareBootstrap, suffix: string, extra?: Record<string, string>): string {
