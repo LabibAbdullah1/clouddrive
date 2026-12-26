@@ -31,6 +31,7 @@ func DefaultIgnoreMatcher() *IgnoreMatcher {
 		"Thumbs.db",
 		"desktop.ini",
 		".DS_Store",
+		".syncignore",
 		".clouddrive-state.db*",
 	})
 }
@@ -83,6 +84,10 @@ func (m *IgnoreMatcher) ShouldIgnore(relPath string) bool {
 	}
 	segments := strings.Split(norm, "/")
 	base := segments[len(segments)-1]
+
+	if base == ".syncignore" || strings.HasPrefix(base, ".clouddrive-state.db") {
+		return true
+	}
 
 	for _, r := range m.rules {
 		if r.dirOnly {

@@ -33,10 +33,11 @@ Name: "installdeps"; Description: "Install WinFsp & rclone via winget (required 
 Source: "..\bin\clouddrive.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\bin\clouddrive-tray.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\clouddrive.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\client\configs\default.syncignore"; DestDir: "{%USERPROFILE}\CloudDrive"; DestName: ".syncignore"; Flags: onlyifdoesntexist
+Source: "..\client\configs\default.syncignore"; DestDir: "{%USERPROFILE}\CloudDrive"; DestName: ".syncignore"; Attribs: hidden; Flags: onlyifdoesntexist
 
 [Icons]
 Name: "{group}\CloudDrive Tray"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\clouddrive.ico"
+Name: "{group}\CloudDrive Account"; Filename: "{app}\{#MyAppExeName}"; Parameters: "-settings"; IconFilename: "{app}\clouddrive.ico"
 Name: "{group}\Open Sync Folder"; Filename: "{%USERPROFILE}\CloudDrive"
 Name: "{group}\Uninstall CloudDrive"; Filename: "{uninstallexe}"
 Name: "{userstartup}\CloudDrive"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\clouddrive.ico"; Tasks: autostart

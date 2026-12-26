@@ -4,9 +4,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,6 +45,11 @@ const (
 	nifMessage = 0x00000001
 	nifIcon    = 0x00000002
 	nifTip     = 0x00000004
+	nifInfo    = 0x00000010
+
+	niifWarning         = 0x00000002
+	ninBalloonUserClick = wmApp + 0 // Shell sends 0x0405
+	wmBalloonClick      = 0x0405
 
 	mfString     = 0x00000000
 	mfGrayed     = 0x00000001
@@ -60,6 +67,7 @@ const (
 	idQuit       = 1006
 	idOpenDrive  = 1007
 	idToggleMnt  = 1008
+	idSettings   = 1009
 )
 
 var (
@@ -124,13 +132,20 @@ type notifyIconDataW struct {
 	uCallbackMessage uint32
 	hIcon            uintptr
 	szTip            [128]uint16
+	dwState          uint32
+	dwStateMask      uint32
+	szInfo           [256]uint16
+	uTimeout         uint32
+	szInfoTitle      [64]uint16
+	dwInfoFlags      uint32
 }
 
 type trayApp struct {
-	configPath string
-	logPath    string
-	cfg        config.Config
-	token      string
+	configPath     string
+	logPath        string
+	cfg            config.Config
+	token          string
+	authAlertShown bool
 
 	hwnd       uintptr
 	statusMu   sync.Mutex
@@ -153,6 +168,7 @@ func main() {
 		defaultCfg = filepath.Join(localApp, "CloudDrive", "config.json")
 	}
 	cfgFlag := flag.String("config", defaultCfg, "path to config.json")
+	settingsFlag := flag.Bool("settings", false, "open account settings window")
 	flag.Parse()
 
 	logDir := filepath.Dir(*cfgFlag)
@@ -191,6 +207,11 @@ func main() {
 	}
 
 	globalTray = app
+
+	if *settingsFlag {
+		openSettingsWindow(app.configPath, app.cfg, app.statusText, true, nil)
+		return
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	app.ctx = ctx
@@ -245,6 +266,43 @@ func (a *trayApp) mountVirtualDrive() {
 	a.setStatus("Mounted " + drive)
 }
 
+func (a *trayApp) showAuthBalloon(title, message string) {
+	a.statusMu.Lock()
+	if a.authAlertShown || a.hwnd == 0 {
+		a.statusMu.Unlock()
+		return
+	}
+	a.authAlertShown = true
+	hwnd := a.hwnd
+	a.statusMu.Unlock()
+
+	nid := makeNotifyIcon(hwnd, "CloudDrive - Perlu login ulang")
+	nid.uFlags |= nifInfo
+	nid.dwInfoFlags = niifWarning
+	if u16Title, err := syscall.UTF16FromString(title); err == nil {
+		copy(nid.szInfoTitle[:len(nid.szInfoTitle)-1], u16Title)
+	}
+	if u16Msg, err := syscall.UTF16FromString(message); err == nil {
+		copy(nid.szInfo[:len(nid.szInfo)-1], u16Msg)
+	}
+	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
+}
+
+func (a *trayApp) applyNewCredentials(cfg config.Config, token string) {
+	a.statusMu.Lock()
+	a.cfg = cfg
+	a.token = token
+	a.authAlertShown = false
+	a.statusMu.Unlock()
+
+	a.mounter.Unmount()
+	go a.mountVirtualDrive()
+	select {
+	case a.syncNowCh <- struct{}{}:
+	default:
+	}
+}
+
 func (a *trayApp) setStatus(status string) {
 	a.statusMu.Lock()
 	a.statusText = status
@@ -292,6 +350,7 @@ func (a *trayApp) runSyncLoop(ctx context.Context) {
 		a.setStatus("Error: sync dir")
 		return
 	}
+	hideLocalSystemFiles(a.cfg.SyncDir)
 
 	dbPath := filepath.Join(a.cfg.SyncDir, ".clouddrive-state.db")
 	store, err := db.Open(dbPath)
@@ -337,8 +396,17 @@ func (a *trayApp) runSyncLoop(ctx context.Context) {
 			rep, err := eng.SyncOnce(ctx)
 			if err != nil {
 				slog.Warn("sync cycle error", "err", err)
-				a.setStatus("Error (see log)")
+				var apiErr *api.APIError
+				if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized {
+					a.setStatus("Perlu login ulang (401)")
+					a.showAuthBalloon("Password CloudDrive berubah", "Klik di sini untuk memperbarui kredensial Anda.")
+				} else {
+					a.setStatus("Error (see log)")
+				}
 			} else {
+				a.statusMu.Lock()
+				a.authAlertShown = false
+				a.statusMu.Unlock()
 				if rep.Pulled+rep.Uploaded+rep.Renamed+rep.Deleted+rep.Conflicts > 0 {
 					slog.Info("sync cycle", "pulled", rep.Pulled, "uploaded", rep.Uploaded, "renamed", rep.Renamed, "deleted", rep.Deleted, "conflicts", rep.Conflicts)
 				}
@@ -474,6 +542,7 @@ func (a *trayApp) showMenu() {
 		appendMenu(mfString, idPause, "Pause Sync")
 	}
 	appendMenu(mfSeparator, 0, "")
+	appendMenu(mfString, idSettings, "Pengaturan Akun...")
 	appendMenu(mfString, idOpenConfig, "Open Config")
 	appendMenu(mfString, idViewLog, "View Log")
 	appendMenu(mfSeparator, 0, "")
@@ -508,6 +577,9 @@ func (a *trayApp) showMenu() {
 		}
 	case idPause:
 		a.togglePause()
+	case idSettings:
+		st, _ := a.getStatus()
+		openSettingsWindow(a.configPath, a.cfg, "Status: "+st, false, a.applyNewCredentials)
 	case idOpenConfig:
 		_ = exec.Command("notepad.exe", a.configPath).Start()
 	case idViewLog:
@@ -524,10 +596,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			switch lParam {
 			case wmRButtonUp:
 				globalTray.showMenu()
-			case wmLBtnDbl:
-				if globalTray.cfg.SyncDir != "" {
-					_ = exec.Command("explorer.exe", globalTray.cfg.SyncDir).Start()
-				}
+			case wmLBtnDbl, wmBalloonClick:
+				st, _ := globalTray.getStatus()
+				openSettingsWindow(globalTray.configPath, globalTray.cfg, "Status: "+st, false, globalTray.applyNewCredentials)
 			}
 		}
 		return 0
