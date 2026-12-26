@@ -41,9 +41,10 @@ import {
 import type { DirEntry, FileItem, UploadProgressItem, ViewMode } from '../lib/types';
 import { BulkActionBar } from '../components/BulkActionBar';
 import { ClipboardBar, type ClipboardItem } from '../components/ClipboardBar';
+import { CommandPalette } from '../components/CommandPalette';
 import { CustomSelect } from '../components/CustomSelect';
 import { FileGrid } from '../components/FileGrid';
-import { FileTable } from '../components/FileTable';
+import { DRAG_ITEM_MIME, FileTable, type DragMovePayload } from '../components/FileTable';
 import { ConfirmModal, CreateShareModal, MoveModal, PromptModal } from '../components/Modals';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import { UploadBanner } from '../components/UploadBanner';
@@ -146,6 +147,7 @@ export function DrivePage({
   const [viewing, setViewing] = useState<FileItem | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFileOpen, setNewFileOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [renaming, setRenaming] = useState<FileItem | null>(null);
   const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<FileItem | null>(null);
@@ -295,8 +297,42 @@ export function DrivePage({
     }
   };
 
+  const galleryImages = useMemo(
+    () =>
+      entries
+        .filter((e): e is Extract<DirEntry, { kind: 'file' }> => e.kind === 'file' && previewKind(e.file.rel_path) === 'image')
+        .map((e) => e.file),
+    [entries],
+  );
+  const viewingImgIdx = viewing ? galleryImages.findIndex((f) => f.file_id === viewing.file_id) : -1;
+
+  const handleDropMove = async (payload: DragMovePayload, destFolder: string) => {
+    setPasteError('');
+    try {
+      if (payload.kind === 'file' && payload.id && payload.version !== undefined) {
+        const nextPath = joinRelPath(destFolder, baseName(payload.path));
+        if (nextPath === payload.path) return;
+        await renameFile(payload.id, nextPath, payload.version);
+      } else if (payload.kind === 'folder') {
+        if (destFolder === payload.path || destFolder.startsWith(`${payload.path}/`)) {
+          setPasteError('Tidak dapat memindahkan folder ke dalam dirinya sendiri.');
+          return;
+        }
+        await moveFolder(payload.path, destFolder);
+      }
+      await onRefresh();
+    } catch (err) {
+      setPasteError(err instanceof Error ? err.message : 'Gagal memindahkan item.');
+    }
+  };
+
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+        ev.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (!(ev.ctrlKey || ev.metaKey)) return;
@@ -316,6 +352,36 @@ export function DrivePage({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  });
+
+  useEffect(() => {
+    const onPaste = (ev: ClipboardEvent) => {
+      const tag = (ev.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (viewing || newFolderOpen || newFileOpen || renaming || renamingFolder || paletteOpen) return;
+      const dt = ev.clipboardData;
+      if (!dt || !dt.items) return;
+      const pastedImages: File[] = [];
+      const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 15);
+      let idx = 0;
+      for (const item of Array.from(dt.items)) {
+        if (item.kind === 'file' && item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            idx++;
+            const ext = item.type.split('/')[1]?.split('+')[0] || 'png';
+            const suffix = idx > 1 ? `-${idx}` : '';
+            pastedImages.push(new File([blob], `screenshot-${ts}${suffix}.${ext}`, { type: blob.type }));
+          }
+        }
+      }
+      if (pastedImages.length > 0) {
+        ev.preventDefault();
+        handleUploadFiles(pastedImages);
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
   });
 
   const handleUploadFiles = (fileList: FileList | File[]) => {
@@ -405,6 +471,23 @@ export function DrivePage({
             <button
               type="button"
               className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+              onDragOver={(ev) => {
+                if (ev.dataTransfer.types.includes(DRAG_ITEM_MIME)) {
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                }
+              }}
+              onDrop={(ev) => {
+                const raw = ev.dataTransfer.getData(DRAG_ITEM_MIME);
+                if (!raw) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                try {
+                  void handleDropMove(JSON.parse(raw) as DragMovePayload, '');
+                } catch {
+                  // Ignore malformed drag payload.
+                }
+              }}
               onClick={() => {
                 setCwd('');
                 setQuery('');
@@ -420,6 +503,23 @@ export function DrivePage({
                   <button
                     type="button"
                     className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                    onDragOver={(ev) => {
+                      if (ev.dataTransfer.types.includes(DRAG_ITEM_MIME)) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                      }
+                    }}
+                    onDrop={(ev) => {
+                      const raw = ev.dataTransfer.getData(DRAG_ITEM_MIME);
+                      if (!raw) return;
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      try {
+                        void handleDropMove(JSON.parse(raw) as DragMovePayload, target);
+                      } catch {
+                        // Ignore malformed drag payload.
+                      }
+                    }}
                     onClick={() => {
                       setCwd(target);
                       setQuery('');
@@ -718,6 +818,7 @@ export function DrivePage({
             setDeletingFolder(p);
           }}
           onDelete={setDeleting}
+          onDropMove={(payload, dest) => void handleDropMove(payload, dest)}
         />
       )}
 
@@ -779,6 +880,7 @@ export function DrivePage({
             setDeletingFolder(p);
           }}
           onDelete={setDeleting}
+          onDropMove={(payload, dest) => void handleDropMove(payload, dest)}
         />
       )}
 
@@ -787,6 +889,13 @@ export function DrivePage({
           file={viewing}
           canEdit
           enableVersions
+          galleryLabel={viewingImgIdx >= 0 ? `${viewingImgIdx + 1} / ${galleryImages.length}` : undefined}
+          onPrev={viewingImgIdx > 0 ? () => setViewing(galleryImages[viewingImgIdx - 1]) : undefined}
+          onNext={
+            viewingImgIdx >= 0 && viewingImgIdx < galleryImages.length - 1
+              ? () => setViewing(galleryImages[viewingImgIdx + 1])
+              : undefined
+          }
           loadBlobUrl={(f) => fetchAuthenticatedBlobUrl(adminDownloadUrl(f.file_id, true))}
           loadText={(f) => fetchAuthenticatedText(adminDownloadUrl(f.file_id, true))}
           loadDocxText={(f) => fetchDocxPreview(f.file_id)}
@@ -1018,6 +1127,19 @@ export function DrivePage({
               setModalBusy(false);
             }
           }}
+        />
+      )}
+
+      {paletteOpen && (
+        <CommandPalette
+          files={files}
+          folders={allFolders}
+          onSelectFolder={(fp) => {
+            changeCwd(fp);
+            setQuery('');
+          }}
+          onSelectFile={(f) => setViewing(f)}
+          onClose={() => setPaletteOpen(false)}
         />
       )}
 

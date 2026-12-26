@@ -77,6 +77,9 @@ export function ViewerModal({
   file,
   canEdit,
   enableVersions = false,
+  galleryLabel,
+  onPrev,
+  onNext,
   loadBlobUrl,
   loadText,
   loadDocxText,
@@ -88,6 +91,9 @@ export function ViewerModal({
   file: FileItem;
   canEdit: boolean;
   enableVersions?: boolean;
+  galleryLabel?: string;
+  onPrev?: () => void;
+  onNext?: () => void;
   loadBlobUrl: (file: FileItem) => Promise<string>;
   loadText: (file: FileItem) => Promise<string>;
   loadDocxText: (file: FileItem) => Promise<string>;
@@ -189,6 +195,23 @@ export function ViewerModal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  useEffect(() => {
+    if (kind !== 'image' || (!onPrev && !onNext)) return;
+    const onKey = (ev: KeyboardEvent) => {
+      const tag = (ev.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (ev.key === 'ArrowLeft' && onPrev) {
+        ev.preventDefault();
+        onPrev();
+      } else if (ev.key === 'ArrowRight' && onNext) {
+        ev.preventDefault();
+        onNext();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [kind, onPrev, onNext]);
 
   return (
     <ModalFrame title={title} onClose={onClose} wide>
@@ -318,8 +341,33 @@ export function ViewerModal({
       )}
 
       {tab !== 'history' && !loading && !error && kind === 'image' && blobUrl && (
-        <div className="flex justify-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-2">
-          <img src={blobUrl} alt={title} className="max-h-[68dvh] w-auto max-w-full object-contain" />
+        <div className="flex flex-col gap-2">
+          <div className="flex justify-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-2">
+            <img src={blobUrl} alt={title} className="max-h-[64dvh] w-auto max-w-full object-contain" />
+          </div>
+          {(onPrev || onNext) && (
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                className="btn min-h-[40px] px-3 text-xs"
+                onClick={onPrev}
+                disabled={!onPrev}
+              >
+                ← Sebelumnya
+              </button>
+              {galleryLabel && (
+                <span className="text-xs text-[var(--text-muted)]">{galleryLabel}</span>
+              )}
+              <button
+                type="button"
+                className="btn min-h-[40px] px-3 text-xs"
+                onClick={onNext}
+                disabled={!onNext}
+              >
+                Berikutnya →
+              </button>
+            </div>
+          )}
         </div>
       )}
 

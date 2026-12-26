@@ -14,6 +14,7 @@ import {
 } from '../lib/icons';
 import type { DirEntry, FileItem } from '../lib/types';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
+import { DRAG_ITEM_MIME, type DragMovePayload } from './FileTable';
 
 function ImageThumbnail({
   file,
@@ -92,6 +93,7 @@ export function FileGrid({
   onShareFile,
   onShareFolder,
   onDelete,
+  onDropMove,
 }: {
   entries: DirEntry[];
   canEdit: boolean;
@@ -117,7 +119,9 @@ export function FileGrid({
   onShareFile?: (file: FileItem) => void;
   onShareFolder?: (path: string) => void;
   onDelete?: (file: FileItem) => void;
+  onDropMove?: (payload: DragMovePayload, destFolder: string) => void;
 }) {
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const showCheckboxes = Boolean(selectedIds && onToggleSelect);
 
   const folderMenu = (path: string): ActionMenuItem[] => {
@@ -183,8 +187,41 @@ export function FileGrid({
           return (
             <div
               key={`g-dir:${entry.path}`}
+              draggable={Boolean(canEdit && onDropMove)}
+              onDragStart={(ev) => {
+                if (!onDropMove) return;
+                const payload: DragMovePayload = { kind: 'folder', path: entry.path };
+                ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
+                ev.dataTransfer.effectAllowed = 'move';
+              }}
+              onDragOver={(ev) => {
+                if (!onDropMove || !ev.dataTransfer.types.includes(DRAG_ITEM_MIME)) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                ev.dataTransfer.dropEffect = 'move';
+                setDropTarget(entry.path);
+              }}
+              onDragLeave={() => {
+                setDropTarget((cur) => (cur === entry.path ? null : cur));
+              }}
+              onDrop={(ev) => {
+                const raw = ev.dataTransfer.getData(DRAG_ITEM_MIME);
+                if (!raw || !onDropMove) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                setDropTarget(null);
+                try {
+                  onDropMove(JSON.parse(raw) as DragMovePayload, entry.path);
+                } catch {
+                  // Ignore malformed drag payload.
+                }
+              }}
               className={`surface-card flex flex-col gap-2.5 p-3 transition-colors ${
-                isFolderSelected ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50' : ''
+                dropTarget === entry.path
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
+                  : isFolderSelected
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
+                    : ''
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -226,6 +263,13 @@ export function FileGrid({
         return (
           <div
             key={`g-file:${f.file_id}`}
+            draggable={Boolean(canEdit && onDropMove)}
+            onDragStart={(ev) => {
+              if (!onDropMove) return;
+              const payload: DragMovePayload = { kind: 'file', id: f.file_id, path: f.rel_path, version: f.version };
+              ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
+              ev.dataTransfer.effectAllowed = 'move';
+            }}
             className={`surface-card flex flex-col gap-2.5 p-3 transition-colors ${
               isSelected
                 ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'

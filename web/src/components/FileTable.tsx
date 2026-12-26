@@ -12,7 +12,17 @@ import {
   IconTrash,
 } from '../lib/icons';
 import type { DirEntry, FileItem } from '../lib/types';
+import { useState } from 'react';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
+
+export const DRAG_ITEM_MIME = 'application/x-clouddrive-item';
+
+export interface DragMovePayload {
+  kind: 'file' | 'folder';
+  id?: string;
+  path: string;
+  version?: number;
+}
 
 export function FileTable({
   entries,
@@ -39,6 +49,7 @@ export function FileTable({
   onShareFile,
   onShareFolder,
   onDelete,
+  onDropMove,
 }: {
   entries: DirEntry[];
   canEdit: boolean;
@@ -64,7 +75,9 @@ export function FileTable({
   onShareFile?: (file: FileItem) => void;
   onShareFolder?: (path: string) => void;
   onDelete?: (file: FileItem) => void;
+  onDropMove?: (payload: DragMovePayload, destFolder: string) => void;
 }) {
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const selectableFiles = entries.filter((e): e is Extract<DirEntry, { kind: 'file' }> => e.kind === 'file');
   const selectableFolderEntries = entries.filter((e): e is Extract<DirEntry, { kind: 'folder' }> => e.kind === 'folder');
   const selectableIds = selectableFiles.map((e) => e.file.file_id);
@@ -164,8 +177,41 @@ export function FileTable({
                 return (
                   <tr
                     key={`dir:${entry.path}`}
+                    draggable={Boolean(canEdit && onDropMove)}
+                    onDragStart={(ev) => {
+                      if (!onDropMove) return;
+                      const payload: DragMovePayload = { kind: 'folder', path: entry.path };
+                      ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
+                      ev.dataTransfer.effectAllowed = 'move';
+                    }}
+                    onDragOver={(ev) => {
+                      if (!onDropMove || !ev.dataTransfer.types.includes(DRAG_ITEM_MIME)) return;
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      ev.dataTransfer.dropEffect = 'move';
+                      setDropTarget(entry.path);
+                    }}
+                    onDragLeave={() => {
+                      setDropTarget((cur) => (cur === entry.path ? null : cur));
+                    }}
+                    onDrop={(ev) => {
+                      const raw = ev.dataTransfer.getData(DRAG_ITEM_MIME);
+                      if (!raw || !onDropMove) return;
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      setDropTarget(null);
+                      try {
+                        onDropMove(JSON.parse(raw) as DragMovePayload, entry.path);
+                      } catch {
+                        // Ignore malformed drag payload.
+                      }
+                    }}
                     className={`transition-colors ${
-                      isFolderSelected ? 'bg-[var(--accent-soft)]/55' : 'hover:bg-[var(--surface-subtle)]'
+                      dropTarget === entry.path
+                        ? 'bg-[var(--accent-soft)] ring-2 ring-inset ring-[var(--accent)]'
+                        : isFolderSelected
+                          ? 'bg-[var(--accent-soft)]/55'
+                          : 'hover:bg-[var(--surface-subtle)]'
                     }`}
                   >
                     {showCheckboxes && (
@@ -210,6 +256,13 @@ export function FileTable({
               return (
                 <tr
                   key={`file:${f.file_id}`}
+                  draggable={Boolean(canEdit && onDropMove)}
+                  onDragStart={(ev) => {
+                    if (!onDropMove) return;
+                    const payload: DragMovePayload = { kind: 'file', id: f.file_id, path: f.rel_path, version: f.version };
+                    ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
+                    ev.dataTransfer.effectAllowed = 'move';
+                  }}
                   className={`transition-colors ${
                     isSelected
                       ? 'bg-[var(--accent-soft)]/55'
