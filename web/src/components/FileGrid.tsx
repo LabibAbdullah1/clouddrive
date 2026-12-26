@@ -1,4 +1,5 @@
-import { formatBytes } from '../lib/format';
+import { useEffect, useState } from 'react';
+import { formatBytes, previewKind } from '../lib/format';
 import {
   IconDownload,
   IconEdit,
@@ -11,11 +12,64 @@ import {
 import type { DirEntry, FileItem } from '../lib/types';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 
+function ImageThumbnail({
+  file,
+  loadThumbUrl,
+}: {
+  file: FileItem;
+  loadThumbUrl: (file: FileItem) => Promise<string>;
+}) {
+  const [src, setSrc] = useState('');
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let blobUrl = '';
+    loadThumbUrl(file)
+      .then((url) => {
+        if (!active) {
+          if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+          return;
+        }
+        if (url.startsWith('blob:')) blobUrl = url;
+        setSrc(url);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    };
+  }, [file.file_id, file.version]);
+
+  if (failed || !src) {
+    return (
+      <div className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-[var(--text-muted)]">
+        <IconFile size={24} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="aspect-[16/10] w-full overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)]">
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="h-full w-full object-cover"
+      />
+    </div>
+  );
+}
+
 export function FileGrid({
   entries,
   canEdit,
   canShare,
   selectedIds,
+  loadThumbUrl,
   onToggleSelect,
   onOpenFolder,
   onOpenFile,
@@ -30,6 +84,7 @@ export function FileGrid({
   canEdit: boolean;
   canShare: boolean;
   selectedIds?: Set<string>;
+  loadThumbUrl?: (file: FileItem) => Promise<string>;
   onToggleSelect?: (fileId: string) => void;
   onOpenFolder: (path: string) => void;
   onOpenFile: (file: FileItem) => void;
@@ -103,6 +158,7 @@ export function FileGrid({
 
         const f = entry.file;
         const isSelected = Boolean(selectedIds?.has(f.file_id));
+        const isImage = Boolean(loadThumbUrl) && previewKind(f.rel_path) === 'image';
         return (
           <div
             key={`g-file:${f.file_id}`}
@@ -110,7 +166,7 @@ export function FileGrid({
               isSelected ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50' : ''
             }`}
           >
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {showCheckboxes && (
                   <input
@@ -121,21 +177,26 @@ export function FileGrid({
                     onChange={() => onToggleSelect?.(f.file_id)}
                   />
                 )}
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-[var(--text-muted)]">
-                  <IconFile size={22} />
-                </span>
+                {!isImage && (
+                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-[var(--text-muted)]">
+                    <IconFile size={22} />
+                  </span>
+                )}
               </div>
               <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
             </div>
             <button
               type="button"
               onClick={() => onOpenFile(f)}
-              className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left"
+              className="flex min-w-0 flex-1 flex-col items-start gap-2 text-left"
             >
-              <span className="line-clamp-2 w-full break-words text-sm font-medium text-[var(--text)]">
-                {entry.name}
-              </span>
-              <span className="text-xs text-[var(--text-muted)]">{formatBytes(f.size_bytes)}</span>
+              {isImage && loadThumbUrl && <ImageThumbnail file={f} loadThumbUrl={loadThumbUrl} />}
+              <div className="min-w-0 w-full">
+                <span className="line-clamp-2 block w-full break-words text-sm font-medium text-[var(--text)]">
+                  {entry.name}
+                </span>
+                <span className="text-xs text-[var(--text-muted)]">{formatBytes(f.size_bytes)}</span>
+              </div>
             </button>
           </div>
         );

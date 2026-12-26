@@ -350,6 +350,11 @@ export function SharePortalPage({
                 entries={entries}
                 canEdit={canEdit}
                 canShare={false}
+                loadThumbUrl={async (f) =>
+                  isFolder
+                    ? shareUrl(cfg, '/download', { file_id: f.file_id, inline: '1' })
+                    : shareUrl(cfg, '/download', { inline: '1' })
+                }
                 onOpenFolder={setCwd}
                 onOpenFile={setViewing}
                 onDownload={downloadFile}

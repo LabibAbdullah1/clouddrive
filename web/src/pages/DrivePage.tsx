@@ -450,6 +450,7 @@ export function DrivePage({
           canEdit
           canShare
           selectedIds={selectedIds}
+          loadThumbUrl={(f) => fetchAuthenticatedBlobUrl(adminDownloadUrl(f.file_id, true))}
           onToggleSelect={toggleSelect}
           onOpenFolder={changeCwd}
           onOpenFile={setViewing}
