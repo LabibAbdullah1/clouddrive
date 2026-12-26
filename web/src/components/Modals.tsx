@@ -58,6 +58,7 @@ export function ConfirmModal({
   confirmLabel = 'Konfirmasi',
   danger = false,
   busy = false,
+  error,
   onConfirm,
   onClose,
 }: {
@@ -66,12 +67,21 @@ export function ConfirmModal({
   confirmLabel?: string;
   danger?: boolean;
   busy?: boolean;
+  error?: string;
   onConfirm: () => void;
   onClose: () => void;
 }) {
   return (
     <ModalFrame title={title} onClose={onClose}>
       <p className="m-0 text-sm text-[var(--text-muted)]">{message}</p>
+      {error && (
+        <p
+          className="m-0 mt-3 rounded-[var(--radius-sm)] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]"
+          role="alert"
+        >
+          {error}
+        </p>
+      )}
       <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" className="btn" onClick={onClose} disabled={busy}>
           Batal

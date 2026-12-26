@@ -482,7 +482,7 @@ export function SharePortalPage({
                 onRename={canEdit ? (f) => { setModalError(''); setRenaming(f); } : undefined}
                 onDelete={canEdit ? setDeleting : undefined}
                 onRenameFolder={canEdit ? (fp) => { setModalError(''); setRenamingFolder(fp); } : undefined}
-                onDeleteFolder={canEdit ? setDeletingFolder : undefined}
+                onDeleteFolder={canEdit ? (fp) => { setModalError(''); setDeletingFolder(fp); } : undefined}
               />
             ) : (
               <FileGrid
@@ -500,7 +500,7 @@ export function SharePortalPage({
                 onRename={canEdit ? (f) => { setModalError(''); setRenaming(f); } : undefined}
                 onDelete={canEdit ? setDeleting : undefined}
                 onRenameFolder={canEdit ? (fp) => { setModalError(''); setRenamingFolder(fp); } : undefined}
-                onDeleteFolder={canEdit ? setDeletingFolder : undefined}
+                onDeleteFolder={canEdit ? (fp) => { setModalError(''); setDeletingFolder(fp); } : undefined}
               />
             )}
           </>
@@ -730,13 +730,17 @@ export function SharePortalPage({
           confirmLabel="Hapus folder"
           danger
           busy={modalBusy}
+          error={modalError}
           onClose={() => setDeletingFolder(null)}
           onConfirm={async () => {
             setModalBusy(true);
+            setModalError('');
             try {
               await shareDeleteFolder(cfg, deletingFolder);
               setDeletingFolder(null);
               await load();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal menghapus folder.');
             } finally {
               setModalBusy(false);
             }

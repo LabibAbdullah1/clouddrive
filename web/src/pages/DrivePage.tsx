@@ -146,6 +146,7 @@ export function DrivePage({
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [renaming, setRenaming] = useState<FileItem | null>(null);
   const [deleting, setDeleting] = useState<FileItem | null>(null);
+  const [deletingFolder, setDeletingFolder] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [selectedFolders, setSelectedFolders] = useState<Set<string>>(() => new Set());
   const [movingFiles, setMovingFiles] = useState<FileItem[] | null>(null);
@@ -705,6 +706,10 @@ export function DrivePage({
             setShareUrlResult('');
             setSharing({ label: p, isFolder: true, folderPath: p });
           }}
+          onDeleteFolder={(p) => {
+            setModalError('');
+            setDeletingFolder(p);
+          }}
           onDelete={setDeleting}
         />
       )}
@@ -757,6 +762,10 @@ export function DrivePage({
             setModalError('');
             setShareUrlResult('');
             setSharing({ label: p, isFolder: true, folderPath: p });
+          }}
+          onDeleteFolder={(p) => {
+            setModalError('');
+            setDeletingFolder(p);
           }}
           onDelete={setDeleting}
         />
@@ -922,6 +931,41 @@ export function DrivePage({
               setBulkDeleting(false);
               clearSelection();
               await onRefresh();
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {deletingFolder && (
+        <ConfirmModal
+          title="Hapus folder?"
+          message={`Folder "${baseName(deletingFolder)}" beserta seluruh isinya akan dipindahkan ke folder Sampah dan masih dapat dipulihkan.`}
+          confirmLabel="Hapus folder"
+          danger
+          busy={modalBusy}
+          error={modalError}
+          onClose={() => setDeletingFolder(null)}
+          onConfirm={async () => {
+            setModalBusy(true);
+            setModalError('');
+            try {
+              const pref = `${deletingFolder}/`;
+              const targets = files.filter((f) => f.rel_path.startsWith(pref));
+              for (const f of targets) {
+                await deleteFile(f.file_id, f.version);
+              }
+              setSelectedFolders((prev) => {
+                if (!prev.has(deletingFolder)) return prev;
+                const next = new Set(prev);
+                next.delete(deletingFolder);
+                return next;
+              });
+              setDeletingFolder(null);
+              await onRefresh();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal menghapus folder.');
             } finally {
               setModalBusy(false);
             }
