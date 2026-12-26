@@ -117,6 +117,48 @@ export function uploadWithProgress(
   return { promise, abort: () => xhr.abort() };
 }
 
+function getWebClientId(username: string): string {
+  const key = `cd_client_id:${username.trim().toLowerCase()}`;
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing && existing.startsWith('web-')) return existing;
+    const raw =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+        : Math.random().toString(36).slice(2, 14);
+    const id = `web-${raw}`;
+    localStorage.setItem(key, id);
+    return id;
+  } catch {
+    return `web-${Math.random().toString(36).slice(2, 14)}`;
+  }
+}
+
+function detectWebDeviceName(): string {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const browser = ua.includes('Edg/')
+    ? 'Edge'
+    : ua.includes('Chrome/') && !ua.includes('Edg/')
+      ? 'Chrome'
+      : ua.includes('Firefox/')
+        ? 'Firefox'
+        : ua.includes('Safari/') && !ua.includes('Chrome/')
+          ? 'Safari'
+          : 'Browser';
+  const os = ua.includes('Windows')
+    ? 'Windows'
+    : ua.includes('Android')
+      ? 'Android'
+      : /iPhone|iPad|iPod/.test(ua)
+        ? 'iOS'
+        : ua.includes('Mac OS X')
+          ? 'macOS'
+          : ua.includes('Linux')
+            ? 'Linux'
+            : 'Web';
+  return `${browser} di ${os}`;
+}
+
 export async function loginAdmin(username: string, password: string, totpCode?: string): Promise<string> {
   const data = await request<{ access_token: string }>(
     '/api/v1/auth/login',
@@ -126,8 +168,8 @@ export async function loginAdmin(username: string, password: string, totpCode?: 
       body: JSON.stringify({
         username,
         password,
-        client_id: 'web-ui',
-        device_name: 'CloudDrive Web UI',
+        client_id: getWebClientId(username),
+        device_name: detectWebDeviceName(),
         totp_code: totpCode || undefined,
       }),
     },

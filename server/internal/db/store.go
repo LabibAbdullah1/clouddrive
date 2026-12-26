@@ -331,6 +331,15 @@ func (s *Store) UpsertDevice(ctx context.Context, d Device) error {
 	return err
 }
 
+func (s *Store) GetDeviceOwnerID(ctx context.Context, clientID string) (string, error) {
+	var userID string
+	err := s.sql.QueryRowContext(ctx, `SELECT user_id FROM devices WHERE client_id = ?`, clientID).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return userID, err
+}
+
 func (s *Store) GetActiveDeviceByKeyHash(ctx context.Context, keyHash string) (Device, error) {
 	var d Device
 	var created string

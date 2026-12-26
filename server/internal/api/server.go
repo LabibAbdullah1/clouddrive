@@ -256,8 +256,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	rawKey := "cd_live_" + hex.EncodeToString(rawBytes)
 	prefix := rawKey[:14]
 
+	clientID := req.ClientID
+	// Prevent legacy cached "web-ui" tabs or cross-user client_id collisions from overwriting active sessions.
+	ownerID, ownerErr := s.db.GetDeviceOwnerID(r.Context(), clientID)
+	if clientID == "web-ui" || (ownerErr == nil && ownerID != u.UserID) {
+		sfx := make([]byte, 3)
+		_, _ = rand.Read(sfx)
+		clientID = clientID + "-" + hex.EncodeToString(sfx)
+	}
+
 	dev := db.Device{
-		ClientID:     req.ClientID,
+		ClientID:     clientID,
 		UserID:       u.UserID,
 		DeviceName:   req.DeviceName,
 		APIKeyPrefix: prefix,

@@ -204,3 +204,71 @@ func TestMultiUserStrictIsolationAndQuota(t *testing.T) {
 		t.Fatalf("budi download-zip admin file = %d, want 404", rec.Code)
 	}
 }
+
+func TestMultiDeviceWebLoginAndIsolation(t *testing.T) {
+	srv, _, _ := newMultiUserTestServer(t)
+
+	// Same user logs in from two distinct web browsers (plus admin-pc from helper).
+	tokA := doLogin(t, srv, "admin", "adminpass123", "web-aaa111")
+	tokB := doLogin(t, srv, "admin", "adminpass123", "web-bbb222")
+
+	// All 3 devices must stay active and appear in GET /api/v1/devices.
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodGet, "/api/v1/devices", tokB, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list devices = %d %s", rec.Code, rec.Body.String())
+	}
+	var devResp struct {
+		Devices []struct {
+			ClientID  string `json:"client_id"`
+			IsCurrent bool   `json:"is_current"`
+		} `json:"devices"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &devResp); err != nil {
+		t.Fatalf("decode devices: %v", err)
+	}
+	if len(devResp.Devices) != 3 {
+		t.Fatalf("want 3 active devices, got %d: %s", len(devResp.Devices), rec.Body.String())
+	}
+
+	// Revoking web-aaa111 must only invalidate tokA, leaving tokB active.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodDelete, "/api/v1/devices/web-aaa111", tokB, nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke device = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodGet, "/api/v1/files", tokA, nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked tokA = %d, want 401", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodGet, "/api/v1/files", tokB, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("active tokB = %d, want 200", rec.Code)
+	}
+
+	// Two different users sending legacy client_id "web-ui" must not overwrite each other.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPost, "/api/v1/admin/users", tokB, map[string]any{
+		"username":    "sari",
+		"password":    "saripassword123",
+		"quota_bytes": 1024,
+	}))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create sari = %d %s", rec.Code, rec.Body.String())
+	}
+	adminLegacy := doLogin(t, srv, "admin", "adminpass123", "web-ui")
+	sariLegacy := doLogin(t, srv, "sari", "saripassword123", "web-ui")
+
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodGet, "/api/v1/files", adminLegacy, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("adminLegacy = %d, want 200", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodGet, "/api/v1/files", sariLegacy, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sariLegacy = %d, want 200", rec.Code)
+	}
+}
