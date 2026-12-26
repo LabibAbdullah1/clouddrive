@@ -6,6 +6,7 @@ import {
   createFile,
   createShare,
   deleteFile,
+  deleteFolder,
   downloadSelectedZip,
   fetchAuthenticatedBlobUrl,
   fetchAuthenticatedText,
@@ -13,6 +14,7 @@ import {
   fetchStarred,
   moveFolder,
   renameFile,
+  renameFolder,
   saveFileContent,
   starFile,
   unstarFile,
@@ -145,6 +147,7 @@ export function DrivePage({
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [renaming, setRenaming] = useState<FileItem | null>(null);
+  const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<FileItem | null>(null);
   const [deletingFolder, setDeletingFolder] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -674,6 +677,10 @@ export function DrivePage({
             setModalError('');
             setRenaming(f);
           }}
+          onRenameFolder={(p) => {
+            setModalError('');
+            setRenamingFolder(p);
+          }}
           onMove={(f) => {
             setModalError('');
             setMovingFiles([f]);
@@ -730,6 +737,10 @@ export function DrivePage({
           onRename={(f) => {
             setModalError('');
             setRenaming(f);
+          }}
+          onRenameFolder={(p) => {
+            setModalError('');
+            setRenamingFolder(p);
           }}
           onMove={(f) => {
             setModalError('');
@@ -917,20 +928,40 @@ export function DrivePage({
           onConfirm={async () => {
             setModalBusy(true);
             try {
-              const fileIdsToDelete = new Map<string, FileItem>();
-              for (const f of selectedFiles) fileIdsToDelete.set(f.file_id, f);
-              for (const fp of selectedFolderList) {
-                const pref = `${fp}/`;
-                for (const f of files) {
-                  if (f.rel_path.startsWith(pref)) fileIdsToDelete.set(f.file_id, f);
-                }
-              }
-              for (const f of fileIdsToDelete.values()) {
+              for (const f of selectedFiles) {
                 await deleteFile(f.file_id, f.version);
+              }
+              for (const fp of selectedFolderList) {
+                await deleteFolder(fp);
               }
               setBulkDeleting(false);
               clearSelection();
               await onRefresh();
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {renamingFolder && (
+        <PromptModal
+          title="Ubah nama folder"
+          label="Nama folder baru"
+          initialValue={baseName(renamingFolder)}
+          submitLabel="Simpan"
+          busy={modalBusy}
+          error={modalError}
+          onClose={() => setRenamingFolder(null)}
+          onSubmit={async (name) => {
+            setModalBusy(true);
+            setModalError('');
+            try {
+              await renameFolder(renamingFolder, name);
+              setRenamingFolder(null);
+              await onRefresh();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal mengubah nama folder.');
             } finally {
               setModalBusy(false);
             }
@@ -951,11 +982,7 @@ export function DrivePage({
             setModalBusy(true);
             setModalError('');
             try {
-              const pref = `${deletingFolder}/`;
-              const targets = files.filter((f) => f.rel_path.startsWith(pref));
-              for (const f of targets) {
-                await deleteFile(f.file_id, f.version);
-              }
+              await deleteFolder(deletingFolder);
               setSelectedFolders((prev) => {
                 if (!prev.has(deletingFolder)) return prev;
                 const next = new Set(prev);

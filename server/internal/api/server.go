@@ -128,6 +128,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/files/copy", s.requireAuth(s.handleCopyFile))
 	s.mux.HandleFunc("POST /api/v1/folders/move", s.requireAuth(s.handleMoveFolder))
 	s.mux.HandleFunc("POST /api/v1/folders/copy", s.requireAuth(s.handleCopyFolder))
+	s.mux.HandleFunc("POST /api/v1/folders/rename", s.requireAuth(s.handleRenameFolder))
+	s.mux.HandleFunc("DELETE /api/v1/folders", s.requireAuth(s.handleDeleteFolder))
 	s.mux.HandleFunc("POST /api/v1/files/create", s.requireAuth(s.handleCreateFile))
 	s.mux.HandleFunc("POST /api/v1/files/upload", s.requireAuth(s.handleWebUpload))
 	s.mux.HandleFunc("GET /api/v1/files/download", s.requireAuth(s.handleDownload))

@@ -280,3 +280,118 @@ func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"purged": purged})
 }
+
+func (s *Server) handleRenameFolder(w http.ResponseWriter, r *http.Request) {
+	dev, _ := deviceFromContext(r.Context())
+	u, _ := userFromContext(r.Context())
+	var req struct {
+		FolderPath string `json:"folder_path"`
+		NewName    string `json:"new_name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", false)
+		return
+	}
+	srcClean, err := pathsanitize.Sanitize(strings.Trim(strings.TrimSpace(req.FolderPath), `/\`))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_PATH", err.Error(), false)
+		return
+	}
+	newName := strings.Trim(strings.TrimSpace(req.NewName), `/\`)
+	if newName == "" || strings.ContainsAny(newName, `/\`) {
+		writeError(w, http.StatusBadRequest, "INVALID_PATH", "nama folder baru tidak valid", false)
+		return
+	}
+	if _, err := pathsanitize.Sanitize(newName); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_PATH", err.Error(), false)
+		return
+	}
+	if isSystemSecretPath(srcClean) || isSystemSecretPath(newName) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "nama folder sistem tidak diizinkan", false)
+		return
+	}
+
+	parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(srcClean)))
+	if parent == "." {
+		parent = ""
+	}
+	dstClean := newName
+	if parent != "" {
+		dstClean = parent + "/" + newName
+	}
+	dstClean, err = pathsanitize.Sanitize(dstClean)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_PATH", err.Error(), false)
+		return
+	}
+	if dstClean == srcClean {
+		writeJSON(w, http.StatusOK, map[string]any{"renamed": 0, "folder_path": srcClean})
+		return
+	}
+	scopedDst, ok := scopePath(u, dstClean)
+	if !ok {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "folder tujuan tidak diizinkan", false)
+		return
+	}
+	files, scopedSrc, ok := s.listFilesInUserFolder(r.Context(), u, srcClean)
+	if !ok {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "folder sumber tidak diizinkan", false)
+		return
+	}
+	if len(files) == 0 {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "folder tidak ditemukan atau kosong", false)
+		return
+	}
+
+	renamed := 0
+	srcPrefix := scopedSrc + "/"
+	for _, f := range files {
+		relInside := strings.TrimPrefix(f.RelPath, srcPrefix)
+		newFull := scopedDst + "/" + relInside
+		if err := s.store.MoveBlob(f.RelPath, newFull); err != nil {
+			continue
+		}
+		if _, err := s.db.RenameFileTx(r.Context(), f.FileID, newFull, f.Version, dev.ClientID); err != nil {
+			_ = s.store.MoveBlob(newFull, f.RelPath)
+			continue
+		}
+		renamed++
+	}
+	s.audit(r, u.UserID, u.Username, "folder.rename", srcClean+" -> "+dstClean)
+	writeJSON(w, http.StatusOK, map[string]any{"renamed": renamed, "folder_path": dstClean})
+}
+
+func (s *Server) handleDeleteFolder(w http.ResponseWriter, r *http.Request) {
+	dev, _ := deviceFromContext(r.Context())
+	u, _ := userFromContext(r.Context())
+	rawPath := strings.Trim(strings.TrimSpace(r.URL.Query().Get("path")), `/\`)
+	if rawPath == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "path folder wajib diisi", false)
+		return
+	}
+	srcClean, err := pathsanitize.Sanitize(rawPath)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_PATH", err.Error(), false)
+		return
+	}
+	if isSystemSecretPath(srcClean) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "folder sistem tidak dapat dihapus", false)
+		return
+	}
+	files, _, ok := s.listFilesInUserFolder(r.Context(), u, srcClean)
+	if !ok {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "folder tidak diizinkan dalam ruang Anda", false)
+		return
+	}
+	deleted := 0
+	for _, f := range files {
+		res, err := s.db.SoftDeleteFileTx(r.Context(), f.FileID, f.Version, s.cfg.TrashRetentionDays, dev.ClientID)
+		if err != nil {
+			continue
+		}
+		_ = s.store.MoveToTrash(res.File.FileID, res.File.RelPath)
+		deleted++
+	}
+	s.audit(r, u.UserID, u.Username, "folder.delete", srcClean)
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
+}

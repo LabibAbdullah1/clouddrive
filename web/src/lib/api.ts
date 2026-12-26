@@ -370,6 +370,21 @@ export async function copyFolder(folderPath: string, destFolder: string) {
   });
 }
 
+export async function renameFolder(folderPath: string, newName: string) {
+  return request<{ renamed: number; folder_path: string }>('/api/v1/folders/rename', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folder_path: folderPath, new_name: newName }),
+  });
+}
+
+export async function deleteFolder(folderPath: string) {
+  return request<{ deleted: number }>(
+    `/api/v1/folders?path=${encodeURIComponent(folderPath)}`,
+    { method: 'DELETE' },
+  );
+}
+
 export async function fetchDocxPreview(fileId: string): Promise<string> {
   const data = await request<{ text: string }>(
     `/api/v1/files/${encodeURIComponent(fileId)}/preview-docx`,
