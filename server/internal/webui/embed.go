@@ -65,6 +65,13 @@ func Handler() http.Handler {
 			_, _ = w.Write(indexHTML)
 			return
 		}
-		http.NotFound(w, r)
+		RenderErrorPage(
+			w,
+			http.StatusNotFound,
+			"Halaman tidak ditemukan",
+			"Alamat yang Anda tuju tidak tersedia atau Anda tidak memiliki akses ke path ini.",
+			"/",
+			"Kembali ke CloudDrive",
+		)
 	})
 }

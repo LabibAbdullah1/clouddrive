@@ -21,6 +21,7 @@ import (
 
 	"clouddrive/server/internal/db"
 	"clouddrive/server/internal/storage"
+	"clouddrive/server/internal/webui"
 	"clouddrive/shared/pathsanitize"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -725,19 +726,40 @@ func (s *Server) handleRevokeShare(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func isShareHTMLNav(r *http.Request) bool {
+	p := r.URL.Path
+	if strings.HasSuffix(p, "/unlock") {
+		return true
+	}
+	for _, sfx := range []string{"/data", "/create", "/content", "/rename", "/rename-folder", "/delete", "/delete-folder", "/upload", "/preview-docx", "/download", "/zip"} {
+		if strings.HasSuffix(p, sfx) {
+			return false
+		}
+	}
+	return r.Method == http.MethodGet || r.Method == http.MethodHead
+}
+
+func writeShareAccessError(w http.ResponseWriter, r *http.Request, status int, code, title, message string) {
+	if isShareHTMLNav(r) {
+		webui.RenderErrorPage(w, status, title, message, "/", "Kembali ke CloudDrive")
+		return
+	}
+	writeError(w, status, code, message, false)
+}
+
 func (s *Server) resolveSignedShare(w http.ResponseWriter, r *http.Request) (db.ShareLink, string, int64, bool) {
 	token := r.PathValue("token")
 	if !s.verifyShareSig(r, token) {
-		http.Error(w, "Tanda tangan link tidak valid atau sudah kedaluwarsa.", http.StatusForbidden)
+		writeShareAccessError(w, r, http.StatusForbidden, "FORBIDDEN", "Link tidak valid atau kedaluwarsa", "Tanda tangan link berbagi tidak valid atau masa berlakunya sudah habis.")
 		return db.ShareLink{}, "", 0, false
 	}
 	sh, err := s.db.GetActiveShareByTokenHash(r.Context(), hashShareToken(token))
 	if err != nil {
-		http.Error(w, "Link tidak ditemukan atau sudah kedaluwarsa.", http.StatusNotFound)
+		writeShareAccessError(w, r, http.StatusNotFound, "NOT_FOUND", "Link tidak ditemukan", "Link berbagi ini tidak ditemukan, sudah dicabut, atau sudah kedaluwarsa.")
 		return db.ShareLink{}, "", 0, false
 	}
 	if maxDL, mErr := s.db.GetShareMaxDownloads(r.Context(), sh.ShareID); mErr == nil && maxDL > 0 && int64(sh.DownloadCount) >= maxDL {
-		http.Error(w, "Batas download link ini sudah habis.", http.StatusGone)
+		writeShareAccessError(w, r, http.StatusGone, "GONE", "Batas download tercapai", "Link berbagi ini sudah mencapai batas jumlah download maksimal.")
 		return db.ShareLink{}, "", 0, false
 	}
 	var expUnix int64

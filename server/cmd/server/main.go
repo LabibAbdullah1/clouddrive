@@ -92,7 +92,25 @@ func runServe(args []string) {
 			uiHandler.ServeHTTP(w, r)
 			return
 		}
-		apiHandler.ServeHTTP(w, r)
+		if p == "/healthz" || p == "/readyz" || strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/s/") {
+			apiHandler.ServeHTTP(w, r)
+			return
+		}
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			webui.RenderErrorPage(
+				w,
+				http.StatusNotFound,
+				"Halaman tidak ditemukan",
+				"Alamat yang Anda tuju tidak tersedia atau Anda tidak memiliki akses ke path ini.",
+				"/",
+				"Kembali ke CloudDrive",
+			)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":{"code":"NOT_FOUND","message":"halaman atau endpoint tidak ditemukan","retryable":false}}`))
 	})
 	if *enableWebDAV {
 		rootMux.Handle("/webdav/", webdav.NewHandler(store, *dataDir, cfg.TrashRetentionDays))

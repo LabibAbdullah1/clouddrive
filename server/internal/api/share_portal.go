@@ -73,6 +73,59 @@ func isPreviewableExt(relPath string) bool {
 	return ext == ""
 }
 
+func renderSharePasswordPage(w http.ResponseWriter, status int, sh db.ShareLink, token, qs, errMsg string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.WriteHeader(status)
+
+	title := html.EscapeString(filepath.Base(sh.RelPath))
+	kind := "File bersama"
+	if sh.IsFolder {
+		kind = "Folder bersama"
+	}
+	errBlock := ""
+	if errMsg != "" {
+		errBlock = fmt.Sprintf(`<div class="err" role="alert">%s</div>`, html.EscapeString(errMsg))
+	}
+	_, _ = fmt.Fprintf(w, `<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>%s - CloudDrive</title>
+<script>(function(){try{var t=localStorage.getItem('cd_theme');if(t==='dark'||(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}}catch(e){}})();</script>
+<style>
+  :root{color-scheme:light;--bg:#f6f7f9;--surface:#fff;--border:#d9dee5;--text:#141923;--muted:#525d6b;--accent:#0f52ba;--accent-hover:#0a3f94;--accent-text:#fff;--danger:#b42318;--danger-soft:#fef3f2}
+  :root.dark{color-scheme:dark;--bg:#0f1217;--surface:#171b22;--border:#2c3440;--text:#eef1f5;--muted:#a3aebc;--accent:#4b8cf5;--accent-hover:#69a1f8;--accent-text:#0b1220;--danger:#f97066;--danger-soft:#3a1818}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100dvh;display:grid;place-items:center;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);padding:18px}
+  .card{width:100%%;max-width:400px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:26px 24px;text-align:center}
+  h1{font-size:18px;margin:0 0 4px;word-break:break-word}
+  .meta{font-size:13px;color:var(--muted);margin-bottom:18px}
+  .field{position:relative;margin-bottom:10px}
+  input{width:100%%;min-height:44px;padding:9px 44px 9px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:14px}
+  input:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .toggle{position:absolute;right:0;top:0;height:100%%;width:42px;border:0;background:transparent;color:var(--muted);cursor:pointer;display:grid;place-items:center}
+  .toggle:hover{color:var(--text)}
+  .err{margin:0 0 12px;padding:9px 12px;border-radius:6px;background:var(--danger-soft);border:1px solid var(--danger);color:var(--danger);font-size:13px;text-align:left}
+  .btn{display:inline-flex;align-items:center;justify-content:center;width:100%%;min-height:44px;border:0;border-radius:6px;background:var(--accent);color:var(--accent-text);font-weight:600;font-size:14px;cursor:pointer}
+  .btn:hover{background:var(--accent-hover)}
+  .brand{font-size:12px;color:var(--muted);margin-top:16px}
+</style></head>
+<body><main class="card"><h1>%s</h1><div class="meta">%s · Dilindungi password</div>
+<form method="POST" action="/s/%s/unlock?%s">
+  <div class="field">
+    <input id="pw" type="password" name="password" placeholder="Masukkan password link" required autofocus>
+    <button type="button" class="toggle" aria-label="Tampilkan password" onclick="var i=document.getElementById('pw');var s=i.type==='password';i.type=s?'text':'password';this.setAttribute('aria-label',s?'Sembunyikan password':'Tampilkan password');">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.75"/></svg>
+    </button>
+  </div>
+  %s
+  <button class="btn" type="submit">Buka</button>
+</form><div class="brand">Signed link · CloudDrive</div></main></body></html>`,
+		title, title, kind, html.EscapeString(token), html.EscapeString(qs), errBlock)
+}
+
 func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 	sh, token, expUnix, ok := s.resolveSignedShare(w, r)
 	if !ok {
@@ -83,29 +136,7 @@ func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 
 	if sh.HasPassword && !s.isShareUnlocked(r, sh, token) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		title := html.EscapeString(filepath.Base(sh.RelPath))
-		kind := "File bersama"
-		if sh.IsFolder {
-			kind = "Folder bersama"
-		}
-		_, _ = fmt.Fprintf(w, `<!doctype html>
-<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>%s - CloudDrive</title>
-<style>
-  *{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#f4f5f7;color:#111827;padding:18px}
-  .card{width:100%%;max-width:400px;background:#fff;border:1px solid #dfe3e8;border-radius:10px;padding:24px;text-align:center}
-  h1{font-size:18px;margin:0 0 4px;word-break:break-word}.meta{font-size:13px;color:#52606d;margin-bottom:18px}
-  input{width:100%%;min-height:42px;padding:9px 12px;border:1px solid #dfe3e8;border-radius:6px;margin-bottom:10px;font-size:14px}
-  .btn{display:inline-flex;align-items:center;justify-content:center;width:100%%;min-height:44px;border:0;border-radius:6px;background:#0f52ba;color:#fff;font-weight:600;font-size:14px;cursor:pointer}
-  .btn:hover{background:#0a3d8f}.brand{font-size:12px;color:#7b8794;margin-top:16px}
-</style></head>
-<body><div class="card"><h1>%s</h1><div class="meta">%s Â· Dilindungi password</div>
-<form method="POST" action="/s/%s/unlock?%s">
-  <input type="password" name="password" placeholder="Masukkan password link" required autofocus>
-  <button class="btn" type="submit">Buka</button>
-</form><div class="brand">Signed link Â· CloudDrive</div></div></body></html>`,
-			title, title, kind, html.EscapeString(token), html.EscapeString(qs))
+		renderSharePasswordPage(w, http.StatusOK, sh, token, qs, "")
 		return
 	}
 
@@ -143,21 +174,22 @@ func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	qs := s.shareQuery(token, expUnix)
 	key := clientIP(r) + "|share:" + hashShareToken(token)[:12]
 	if allowed, retryAfter := s.shareLimiter.check(key); !allowed {
 		w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfter))
-		http.Error(w, "Terlalu banyak percobaan password. Coba lagi beberapa menit.", http.StatusTooManyRequests)
+		renderSharePasswordPage(w, http.StatusTooManyRequests, sh, token, qs, "Terlalu banyak percobaan password. Coba lagi beberapa menit.")
 		return
 	}
 	pw := r.FormValue("password")
 	if sh.HasPassword && bcrypt.CompareHashAndPassword([]byte(sh.PasswordHash), []byte(pw)) != nil {
 		s.shareLimiter.recordFailure(key)
-		http.Error(w, "Password salah.", http.StatusUnauthorized)
+		renderSharePasswordPage(w, http.StatusUnauthorized, sh, token, qs, "Password salah. Silakan coba lagi.")
 		return
 	}
 	s.shareLimiter.reset(key)
 	s.setShareAuthCookie(w, token, sh.PasswordHash)
-	http.Redirect(w, r, "/s/"+token+"?"+s.shareQuery(token, expUnix), http.StatusSeeOther)
+	http.Redirect(w, r, "/s/"+token+"?"+qs, http.StatusSeeOther)
 }
 
 func friendlyEditorName(origin, ownerUsername string) string {
