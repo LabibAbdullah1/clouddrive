@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { IconClose, IconCopy } from '../lib/icons';
 import type { ShareLinkItem } from '../lib/types';
+import { CustomSelect } from './CustomSelect';
 
 export function ModalFrame({
   title,
@@ -231,15 +232,16 @@ export function CreateShareModal({
           <label htmlFor="share-perm" className="mb-1.5 block text-sm font-medium">
             Hak akses penerima
           </label>
-          <select
+          <CustomSelect<'viewer' | 'editor'>
             id="share-perm"
-            className="input"
             value={permission}
-            onChange={(ev) => setPermission(ev.target.value as 'viewer' | 'editor')}
-          >
-            <option value="viewer">Lihat saja (Viewer)</option>
-            <option value="editor">Editor (buat, edit, upload, hapus)</option>
-          </select>
+            onChange={setPermission}
+            ariaLabel="Hak akses penerima"
+            options={[
+              { value: 'viewer', label: 'Lihat saja (Viewer)' },
+              { value: 'editor', label: 'Editor (buat, edit, upload, hapus)' },
+            ]}
+          />
         </div>
 
         {isFolder && permission === 'viewer' && (
@@ -258,36 +260,38 @@ export function CreateShareModal({
           <label htmlFor="share-exp" className="mb-1.5 block text-sm font-medium">
             Masa berlaku
           </label>
-          <select
+          <CustomSelect<number>
             id="share-exp"
-            className="input"
             value={expiresInHours}
-            onChange={(ev) => setExpiresInHours(Number(ev.target.value))}
-          >
-            <option value={1}>1 jam</option>
-            <option value={24}>24 jam</option>
-            <option value={168}>7 hari</option>
-            <option value={720}>30 hari</option>
-            <option value={0}>Tanpa batas waktu</option>
-          </select>
+            onChange={setExpiresInHours}
+            ariaLabel="Masa berlaku"
+            options={[
+              { value: 1, label: '1 jam' },
+              { value: 24, label: '24 jam' },
+              { value: 168, label: '7 hari' },
+              { value: 720, label: '30 hari' },
+              { value: 0, label: 'Tanpa batas waktu' },
+            ]}
+          />
         </div>
 
         <div>
           <label htmlFor="share-maxdl" className="mb-1.5 block text-sm font-medium">
             Batas download
           </label>
-          <select
+          <CustomSelect<number>
             id="share-maxdl"
-            className="input"
             value={maxDownloads}
-            onChange={(ev) => setMaxDownloads(Number(ev.target.value))}
-          >
-            <option value={0}>Tanpa batas</option>
-            <option value={1}>1x (One-time link)</option>
-            <option value={5}>5x download</option>
-            <option value={10}>10x download</option>
-            <option value={25}>25x download</option>
-          </select>
+            onChange={setMaxDownloads}
+            ariaLabel="Batas download"
+            options={[
+              { value: 0, label: 'Tanpa batas' },
+              { value: 1, label: '1x (One-time link)' },
+              { value: 5, label: '5x download' },
+              { value: 10, label: '10x download' },
+              { value: 25, label: '25x download' },
+            ]}
+          />
         </div>
 
         <div>
@@ -361,15 +365,16 @@ export function ManageShareModal({
           <label htmlFor="manage-perm" className="mb-1.5 block text-sm font-medium">
             Hak akses
           </label>
-          <select
+          <CustomSelect<'viewer' | 'editor'>
             id="manage-perm"
-            className="input"
             value={permission}
-            onChange={(ev) => setPermission(ev.target.value as 'viewer' | 'editor')}
-          >
-            <option value="viewer">Lihat saja (Viewer)</option>
-            <option value="editor">Editor</option>
-          </select>
+            onChange={setPermission}
+            ariaLabel="Hak akses"
+            options={[
+              { value: 'viewer', label: 'Lihat saja (Viewer)' },
+              { value: 'editor', label: 'Editor' },
+            ]}
+          />
         </div>
 
         <div>

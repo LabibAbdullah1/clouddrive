@@ -31,6 +31,7 @@ import {
 import type { DirEntry, FileItem, UploadProgressItem, ViewMode } from '../lib/types';
 import { BulkActionBar } from '../components/BulkActionBar';
 import { ClipboardBar, type ClipboardItem } from '../components/ClipboardBar';
+import { CustomSelect } from '../components/CustomSelect';
 import { FileGrid } from '../components/FileGrid';
 import { FileTable } from '../components/FileTable';
 import { ConfirmModal, CreateShareModal, MoveModal, PromptModal } from '../components/Modals';
@@ -156,7 +157,9 @@ export function DrivePage({
   const [renaming, setRenaming] = useState<FileItem | null>(null);
   const [deleting, setDeleting] = useState<FileItem | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [selectedFolders, setSelectedFolders] = useState<Set<string>>(() => new Set());
   const [movingFiles, setMovingFiles] = useState<FileItem[] | null>(null);
+  const [movingFolders, setMovingFolders] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [clipboard, setClipboard] = useState<ClipboardItem | null>(null);
@@ -219,6 +222,8 @@ export function DrivePage({
     () => files.filter((f) => selectedIds.has(f.file_id)),
     [files, selectedIds],
   );
+  const selectedFolderList = useMemo(() => Array.from(selectedFolders), [selectedFolders]);
+  const totalSelectedCount = selectedFiles.length + selectedFolderList.length;
 
   const toggleSelect = (fileId: string) => {
     setSelectedIds((prev) => {
@@ -229,19 +234,39 @@ export function DrivePage({
     });
   };
 
-  const toggleSelectAll = (ids: string[], checked: boolean) => {
+  const toggleSelectFolder = (folderPath: string) => {
+    setSelectedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderPath)) next.delete(folderPath);
+      else next.add(folderPath);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = (ids: string[], folderPaths: string[], checked: boolean) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (checked) ids.forEach((id) => next.add(id));
       else ids.forEach((id) => next.delete(id));
       return next;
     });
+    setSelectedFolders((prev) => {
+      const next = new Set(prev);
+      if (checked) folderPaths.forEach((p) => next.add(p));
+      else folderPaths.forEach((p) => next.delete(p));
+      return next;
+    });
+  };
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+    setSelectedFolders(new Set());
   };
 
   const changeCwd = (next: string) => {
     setCwd(next);
     setQuery('');
-    setSelectedIds(new Set());
+    clearSelection();
   };
 
   const handlePaste = async () => {
@@ -267,7 +292,7 @@ export function DrivePage({
         }
       }
       if (clipboard.mode === 'cut') setClipboard(null);
-      setSelectedIds(new Set());
+      clearSelection();
       await onRefresh();
     } catch (err) {
       setPasteError(err instanceof Error ? err.message : 'Gagal menempel item.');
@@ -282,13 +307,13 @@ export function DrivePage({
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (!(ev.ctrlKey || ev.metaKey)) return;
       const key = ev.key.toLowerCase();
-      if ((key === 'x' || key === 'c') && selectedFiles.length > 0) {
+      if ((key === 'x' || key === 'c') && totalSelectedCount > 0) {
         ev.preventDefault();
         setPasteError('');
         setClipboard({
           mode: key === 'x' ? 'cut' : 'copy',
           files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
-          folders: [],
+          folders: selectedFolderList,
         });
       } else if (key === 'v' && clipboard) {
         ev.preventDefault();
@@ -493,33 +518,35 @@ export function DrivePage({
           />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <select
-            className="input w-auto min-h-[38px] py-1 text-xs"
+          <CustomSelect<TypeFilter>
+            compact
             value={typeFilter}
-            onChange={(ev) => setTypeFilter(ev.target.value as TypeFilter)}
-            aria-label="Filter tipe file"
-          >
-            <option value="all">Semua tipe</option>
-            <option value="starred">Favorit</option>
-            <option value="recent">Terbaru (20)</option>
-            <option value="image">Gambar</option>
-            <option value="doc">Dokumen</option>
-            <option value="video">Video</option>
-            <option value="audio">Audio</option>
-          </select>
-          <select
-            className="input w-auto min-h-[38px] py-1 text-xs"
+            onChange={setTypeFilter}
+            ariaLabel="Filter tipe file"
+            options={[
+              { value: 'all', label: 'Semua tipe' },
+              { value: 'starred', label: 'Favorit' },
+              { value: 'recent', label: 'Terbaru (20)' },
+              { value: 'image', label: 'Gambar' },
+              { value: 'doc', label: 'Dokumen' },
+              { value: 'video', label: 'Video' },
+              { value: 'audio', label: 'Audio' },
+            ]}
+          />
+          <CustomSelect<SortKey>
+            compact
             value={sortBy}
-            onChange={(ev) => setSortBy(ev.target.value as SortKey)}
-            aria-label="Urutkan daftar"
-          >
-            <option value="name-asc">Nama A-Z</option>
-            <option value="name-desc">Nama Z-A</option>
-            <option value="size-desc">Terbesar</option>
-            <option value="size-asc">Terkecil</option>
-            <option value="date-desc">Terbaru</option>
-            <option value="date-asc">Terlama</option>
-          </select>
+            onChange={setSortBy}
+            ariaLabel="Urutkan daftar"
+            options={[
+              { value: 'name-asc', label: 'Nama A-Z' },
+              { value: 'name-desc', label: 'Nama Z-A' },
+              { value: 'size-desc', label: 'Terbesar' },
+              { value: 'size-asc', label: 'Terkecil' },
+              { value: 'date-desc', label: 'Terbaru' },
+              { value: 'date-asc', label: 'Terlama' },
+            ]}
+          />
           <button
             type="button"
             className={`btn px-3 ${viewMode === 'list' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : ''}`}
@@ -578,16 +605,17 @@ export function DrivePage({
       )}
 
       <BulkActionBar
-        count={selectedFiles.length}
+        count={totalSelectedCount}
+        fileCount={selectedFiles.length}
         canEdit
         busy={bulkBusy}
-        onClear={() => setSelectedIds(new Set())}
+        onClear={clearSelection}
         onCut={() => {
           setPasteError('');
           setClipboard({
             mode: 'cut',
             files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
-            folders: [],
+            folders: selectedFolderList,
           });
         }}
         onCopy={() => {
@@ -595,10 +623,11 @@ export function DrivePage({
           setClipboard({
             mode: 'copy',
             files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
-            folders: [],
+            folders: selectedFolderList,
           });
         }}
         onDownload={async () => {
+          if (selectedFiles.length === 0) return;
           if (selectedFiles.length === 1) {
             await handleDownload(selectedFiles[0]);
             return;
@@ -613,6 +642,7 @@ export function DrivePage({
         onMove={() => {
           setModalError('');
           setMovingFiles(selectedFiles);
+          setMovingFolders(selectedFolderList);
         }}
         onDelete={() => setBulkDeleting(true)}
       />
@@ -652,7 +682,9 @@ export function DrivePage({
           canEdit
           canShare
           selectedIds={selectedIds}
+          selectedFolders={selectedFolders}
           onToggleSelect={toggleSelect}
+          onToggleSelectFolder={toggleSelectFolder}
           onToggleSelectAll={toggleSelectAll}
           onOpenFolder={changeCwd}
           onOpenFile={setViewing}
@@ -703,8 +735,10 @@ export function DrivePage({
           canEdit
           canShare
           selectedIds={selectedIds}
+          selectedFolders={selectedFolders}
           loadThumbUrl={(f) => fetchAuthenticatedBlobUrl(adminDownloadUrl(f.file_id, true))}
           onToggleSelect={toggleSelect}
+          onToggleSelectFolder={toggleSelectFolder}
           onOpenFolder={changeCwd}
           onOpenFile={setViewing}
           onDownload={(f) => void handleDownload(f)}
@@ -849,12 +883,15 @@ export function DrivePage({
 
       {movingFiles && (
         <MoveModal
-          count={movingFiles.length}
+          count={movingFiles.length + movingFolders.length}
           folders={allFolders}
           currentFolder={cwd}
           busy={modalBusy}
           error={modalError}
-          onClose={() => setMovingFiles(null)}
+          onClose={() => {
+            setMovingFiles(null);
+            setMovingFolders([]);
+          }}
           onSubmit={async (destFolder) => {
             setModalBusy(true);
             setModalError('');
@@ -864,11 +901,15 @@ export function DrivePage({
                 if (target === f.rel_path) continue;
                 await renameFile(f.file_id, target, f.version);
               }
+              for (const fp of movingFolders) {
+                await moveFolder(fp, destFolder);
+              }
               setMovingFiles(null);
-              setSelectedIds(new Set());
+              setMovingFolders([]);
+              clearSelection();
               await onRefresh();
             } catch (err) {
-              setModalError(err instanceof Error ? err.message : 'Gagal memindahkan file.');
+              setModalError(err instanceof Error ? err.message : 'Gagal memindahkan item.');
             } finally {
               setModalBusy(false);
             }
@@ -878,8 +919,8 @@ export function DrivePage({
 
       {bulkDeleting && (
         <ConfirmModal
-          title={`Hapus ${selectedFiles.length} file?`}
-          message="Semua file yang dipilih akan dipindahkan ke Sampah dan masih dapat dipulihkan."
+          title={`Hapus ${totalSelectedCount} item?`}
+          message="Semua file dan isi folder yang dipilih akan dipindahkan ke Sampah dan masih dapat dipulihkan."
           confirmLabel="Hapus semua"
           danger
           busy={modalBusy}
@@ -887,11 +928,19 @@ export function DrivePage({
           onConfirm={async () => {
             setModalBusy(true);
             try {
-              for (const f of selectedFiles) {
+              const fileIdsToDelete = new Map<string, FileItem>();
+              for (const f of selectedFiles) fileIdsToDelete.set(f.file_id, f);
+              for (const fp of selectedFolderList) {
+                const pref = `${fp}/`;
+                for (const f of files) {
+                  if (f.rel_path.startsWith(pref)) fileIdsToDelete.set(f.file_id, f);
+                }
+              }
+              for (const f of fileIdsToDelete.values()) {
                 await deleteFile(f.file_id, f.version);
               }
               setBulkDeleting(false);
-              setSelectedIds(new Set());
+              clearSelection();
               await onRefresh();
             } finally {
               setModalBusy(false);

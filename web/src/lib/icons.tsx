@@ -295,3 +295,24 @@ export function IconActivity(props: IconProps) {
     </IconBase>
   );
 }
+
+export function IconImage(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+      <circle cx="9" cy="10" r="1.5" />
+      <path d="m20.5 15.5-4.5-4.5L7 19.5" />
+    </IconBase>
+  );
+}
+
+export function IconStar({ filled, ...rest }: IconProps & { filled?: boolean }) {
+  return (
+    <IconBase {...rest}>
+      <path
+        d="M12 3.5l2.6 5.3 5.9.85-4.25 4.15 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.65l5.9-.85L12 3.5Z"
+        fill={filled ? 'currentColor' : 'none'}
+      />
+    </IconBase>
+  );
+}

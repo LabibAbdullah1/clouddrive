@@ -8,6 +8,7 @@ import {
 import { formatBytes, formatDate } from '../lib/format';
 import { IconKey, IconPlus, IconRefresh, IconTrash } from '../lib/icons';
 import type { ManagedUser, UserProfile } from '../lib/types';
+import { CustomSelect } from '../components/CustomSelect';
 import { ModalFrame } from '../components/Modals';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 
@@ -243,15 +244,16 @@ export function UsersPage({
               <label htmlFor="u-role" className="mb-1.5 block text-sm font-medium">
                 Peran
               </label>
-              <select
+              <CustomSelect<'user' | 'superadmin'>
                 id="u-role"
-                className="input"
                 value={newRole}
-                onChange={(ev) => setNewRole(ev.target.value as 'user' | 'superadmin')}
-              >
-                <option value="user">User (ruang terpisah users/nama)</option>
-                <option value="superadmin">Super Admin</option>
-              </select>
+                onChange={setNewRole}
+                ariaLabel="Peran"
+                options={[
+                  { value: 'user', label: 'User (ruang terpisah users/nama)' },
+                  { value: 'superadmin', label: 'Super Admin' },
+                ]}
+              />
             </div>
             <div>
               <label htmlFor="u-quota" className="mb-1.5 block text-sm font-medium">

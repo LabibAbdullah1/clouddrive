@@ -2,6 +2,7 @@ import { IconClose, IconCopy, IconDownload, IconFolderMove, IconTrash } from '..
 
 export function BulkActionBar({
   count,
+  fileCount,
   canEdit,
   busy,
   onDownload,
@@ -12,6 +13,7 @@ export function BulkActionBar({
   onClear,
 }: {
   count: number;
+  fileCount?: number;
   canEdit: boolean;
   busy?: boolean;
   onDownload: () => void;
@@ -22,28 +24,31 @@ export function BulkActionBar({
   onClear: () => void;
 }) {
   if (count <= 0) return null;
+  const dlCount = fileCount ?? count;
 
   return (
     <div
       className="surface-card mb-3 flex flex-wrap items-center justify-between gap-2 border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3.5 py-2.5"
       role="region"
-      aria-label="Aksi file terpilih"
+      aria-label="Aksi item terpilih"
     >
       <div className="flex items-center gap-2">
         <span className="text-sm font-semibold text-[var(--accent)]">
-          {count} file dipilih
+          {count} item dipilih
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          className="btn min-h-[36px] px-3 text-xs"
-          disabled={busy}
-          onClick={onDownload}
-        >
-          <IconDownload size={15} />
-          <span>{count > 1 ? 'Download ZIP' : 'Download'}</span>
-        </button>
+        {dlCount > 0 && (
+          <button
+            type="button"
+            className="btn min-h-[36px] px-3 text-xs"
+            disabled={busy}
+            onClick={onDownload}
+          >
+            <IconDownload size={15} />
+            <span>{dlCount > 1 ? 'Download ZIP' : 'Download'}</span>
+          </button>
+        )}
         {canEdit && onCut && (
           <button
             type="button"

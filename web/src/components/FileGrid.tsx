@@ -7,7 +7,9 @@ import {
   IconFile,
   IconFolder,
   IconFolderMove,
+  IconImage,
   IconShare,
+  IconStar,
   IconTrash,
 } from '../lib/icons';
 import type { DirEntry, FileItem } from '../lib/types';
@@ -46,8 +48,8 @@ function ImageThumbnail({
 
   if (failed || !src) {
     return (
-      <div className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-[var(--text-muted)]">
-        <IconFile size={24} />
+      <div className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-[var(--accent)]">
+        <IconImage size={26} />
       </div>
     );
   }
@@ -70,10 +72,12 @@ export function FileGrid({
   canEdit,
   canShare,
   selectedIds,
+  selectedFolders,
   starredIds,
   onToggleStar,
   loadThumbUrl,
   onToggleSelect,
+  onToggleSelectFolder,
   onOpenFolder,
   onOpenFile,
   onDownload,
@@ -91,10 +95,12 @@ export function FileGrid({
   canEdit: boolean;
   canShare: boolean;
   selectedIds?: Set<string>;
+  selectedFolders?: Set<string>;
   starredIds?: Set<string>;
   onToggleStar?: (file: FileItem) => void;
   loadThumbUrl?: (file: FileItem) => Promise<string>;
   onToggleSelect?: (fileId: string) => void;
+  onToggleSelectFolder?: (folderPath: string) => void;
   onOpenFolder: (path: string) => void;
   onOpenFile: (file: FileItem) => void;
   onDownload: (file: FileItem) => void;
@@ -132,8 +138,10 @@ export function FileGrid({
       { label: 'Download', icon: <IconDownload size={15} />, onSelect: () => onDownload(f) },
     ];
     if (onToggleStar) {
+      const isStar = Boolean(starredIds?.has(f.file_id));
       items.push({
-        label: starredIds?.has(f.file_id) ? 'Hapus favorit' : 'Favoritkan',
+        label: isStar ? 'Hapus favorit' : 'Favoritkan',
+        icon: <IconStar size={15} filled={isStar} className={isStar ? 'text-[var(--warn)]' : ''} />,
         onSelect: () => onToggleStar(f),
       });
     }
@@ -161,15 +169,28 @@ export function FileGrid({
     <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,185px),1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]">
       {entries.map((entry) => {
         if (entry.kind === 'folder') {
+          const isFolderSelected = Boolean(selectedFolders?.has(entry.path));
           return (
             <div
               key={`g-dir:${entry.path}`}
-              className="surface-card flex flex-col gap-2.5 p-3"
+              className={`surface-card flex flex-col gap-2.5 p-3 transition-colors ${
+                isFolderSelected ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50' : ''
+              }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)] text-[var(--accent)]">
-                  <IconFolder size={22} />
-                </span>
+                <div className="flex items-center gap-2">
+                  {showCheckboxes && onToggleSelectFolder && (
+                    <input
+                      type="checkbox"
+                      checked={isFolderSelected}
+                      aria-label={`Pilih folder ${entry.name}`}
+                      onChange={() => onToggleSelectFolder(entry.path)}
+                    />
+                  )}
+                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)] text-[var(--accent)]">
+                    <IconFolder size={22} />
+                  </span>
+                </div>
                 <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
               </div>
               <button
@@ -209,7 +230,7 @@ export function FileGrid({
                 )}
                 {!isImage && (
                   <span className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-[var(--text-muted)]">
-                    <IconFile size={22} />
+                    {previewKind(f.rel_path) === 'image' ? <IconImage size={22} className="text-[var(--accent)]" /> : <IconFile size={22} />}
                   </span>
                 )}
               </div>
@@ -225,7 +246,12 @@ export function FileGrid({
                 <span className="line-clamp-2 block w-full break-words text-sm font-medium text-[var(--text)]">
                   {entry.name}
                 </span>
-                <span className="text-xs text-[var(--text-muted)]">{formatBytes(f.size_bytes)}</span>
+                <span className="text-xs text-[var(--text-muted)] flex items-center gap-1">
+                  <span>{formatBytes(f.size_bytes)}</span>
+                  {starredIds?.has(f.file_id) && (
+                    <IconStar size={13} filled className="shrink-0 text-[var(--warn)]" />
+                  )}
+                </span>
               </div>
             </button>
           </div>

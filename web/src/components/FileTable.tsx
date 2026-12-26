@@ -1,4 +1,4 @@
-import { formatBytes, formatDate } from '../lib/format';
+import { formatBytes, formatDate, previewKind } from '../lib/format';
 import {
   IconCopy,
   IconDownload,
@@ -6,7 +6,9 @@ import {
   IconFile,
   IconFolder,
   IconFolderMove,
+  IconImage,
   IconShare,
+  IconStar,
   IconTrash,
 } from '../lib/icons';
 import type { DirEntry, FileItem } from '../lib/types';
@@ -17,9 +19,11 @@ export function FileTable({
   canEdit,
   canShare,
   selectedIds,
+  selectedFolders,
   starredIds,
   onToggleStar,
   onToggleSelect,
+  onToggleSelectFolder,
   onToggleSelectAll,
   onOpenFolder,
   onOpenFile,
@@ -38,10 +42,12 @@ export function FileTable({
   canEdit: boolean;
   canShare: boolean;
   selectedIds?: Set<string>;
+  selectedFolders?: Set<string>;
   starredIds?: Set<string>;
   onToggleStar?: (file: FileItem) => void;
   onToggleSelect?: (fileId: string) => void;
-  onToggleSelectAll?: (fileIds: string[], checked: boolean) => void;
+  onToggleSelectFolder?: (folderPath: string) => void;
+  onToggleSelectAll?: (fileIds: string[], folderPaths: string[], checked: boolean) => void;
   onOpenFolder: (path: string) => void;
   onOpenFile: (file: FileItem) => void;
   onDownload: (file: FileItem) => void;
@@ -56,12 +62,16 @@ export function FileTable({
   onDelete?: (file: FileItem) => void;
 }) {
   const selectableFiles = entries.filter((e): e is Extract<DirEntry, { kind: 'file' }> => e.kind === 'file');
+  const selectableFolderEntries = entries.filter((e): e is Extract<DirEntry, { kind: 'folder' }> => e.kind === 'folder');
   const selectableIds = selectableFiles.map((e) => e.file.file_id);
+  const selectableFolderPaths = selectableFolderEntries.map((e) => e.path);
   const showCheckboxes = Boolean(selectedIds && onToggleSelect);
+  const totalSelectable = selectableIds.length + (onToggleSelectFolder ? selectableFolderPaths.length : 0);
   const allChecked =
     showCheckboxes &&
-    selectableIds.length > 0 &&
-    selectableIds.every((id) => selectedIds!.has(id));
+    totalSelectable > 0 &&
+    selectableIds.every((id) => selectedIds!.has(id)) &&
+    (!onToggleSelectFolder || selectableFolderPaths.every((p) => selectedFolders?.has(p)));
 
   const folderMenu = (path: string): ActionMenuItem[] => {
     const items: ActionMenuItem[] = [
@@ -85,8 +95,10 @@ export function FileTable({
       { label: 'Download', icon: <IconDownload size={15} />, onSelect: () => onDownload(f) },
     ];
     if (onToggleStar) {
+      const isStar = Boolean(starredIds?.has(f.file_id));
       items.push({
-        label: starredIds?.has(f.file_id) ? 'Hapus favorit' : 'Favoritkan',
+        label: isStar ? 'Hapus favorit' : 'Favoritkan',
+        icon: <IconStar size={15} filled={isStar} className={isStar ? 'text-[var(--warn)]' : ''} />,
         onSelect: () => onToggleStar(f),
       });
     }
@@ -120,10 +132,10 @@ export function FileTable({
                 <th className="w-10 rounded-tl-[var(--radius-md)] py-2.5 pl-4 pr-1">
                   <input
                     type="checkbox"
-                    aria-label="Pilih semua file di halaman ini"
+                    aria-label="Pilih semua item di halaman ini"
                     checked={allChecked}
-                    disabled={selectableIds.length === 0}
-                    onChange={(ev) => onToggleSelectAll?.(selectableIds, ev.target.checked)}
+                    disabled={totalSelectable === 0}
+                    onChange={(ev) => onToggleSelectAll?.(selectableIds, selectableFolderPaths, ev.target.checked)}
                   />
                 </th>
               )}
@@ -138,12 +150,26 @@ export function FileTable({
           <tbody className="divide-y divide-[var(--border)]">
             {entries.map((entry) => {
               if (entry.kind === 'folder') {
+                const isFolderSelected = Boolean(selectedFolders?.has(entry.path));
                 return (
                   <tr
                     key={`dir:${entry.path}`}
-                    className="transition-colors hover:bg-[var(--surface-subtle)]"
+                    className={`transition-colors ${
+                      isFolderSelected ? 'bg-[var(--accent-soft)]/55' : 'hover:bg-[var(--surface-subtle)]'
+                    }`}
                   >
-                    {showCheckboxes && <td className="py-2.5 pl-4 pr-1" />}
+                    {showCheckboxes && (
+                      <td className="py-2.5 pl-4 pr-1">
+                        {onToggleSelectFolder && (
+                          <input
+                            type="checkbox"
+                            checked={isFolderSelected}
+                            aria-label={`Pilih folder ${entry.name}`}
+                            onChange={() => onToggleSelectFolder(entry.path)}
+                          />
+                        )}
+                      </td>
+                    )}
                     <td className="min-w-0 px-3 py-2.5">
                       <button
                         type="button"
@@ -169,6 +195,7 @@ export function FileTable({
 
               const f = entry.file;
               const isSelected = Boolean(selectedIds?.has(f.file_id));
+              const isImg = previewKind(f.rel_path) === 'image';
               return (
                 <tr
                   key={`file:${f.file_id}`}
@@ -193,8 +220,15 @@ export function FileTable({
                       onClick={() => onOpenFile(f)}
                       className="flex w-full min-w-0 items-center gap-2.5 text-left font-medium text-[var(--text)]"
                     >
-                      <IconFile size={18} className="shrink-0 text-[var(--text-muted)]" />
+                      {isImg ? (
+                        <IconImage size={18} className="shrink-0 text-[var(--accent)]" />
+                      ) : (
+                        <IconFile size={18} className="shrink-0 text-[var(--text-muted)]" />
+                      )}
                       <span className="truncate">{entry.name}</span>
+                      {starredIds?.has(f.file_id) && (
+                        <IconStar size={14} filled className="shrink-0 text-[var(--warn)]" />
+                      )}
                     </button>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs text-[var(--text-muted)]">
@@ -217,8 +251,21 @@ export function FileTable({
       <ul className="m-0 divide-y divide-[var(--border)] p-0 list-none sm:hidden">
         {entries.map((entry) => {
           if (entry.kind === 'folder') {
+            const isFolderSelected = Boolean(selectedFolders?.has(entry.path));
             return (
-              <li key={`m-dir:${entry.path}`} className="flex items-center gap-2.5 px-3 py-3">
+              <li
+                key={`m-dir:${entry.path}`}
+                className={`flex items-center gap-2 px-3 py-3 ${isFolderSelected ? 'bg-[var(--accent-soft)]/55' : ''}`}
+              >
+                {showCheckboxes && onToggleSelectFolder && (
+                  <input
+                    type="checkbox"
+                    className="shrink-0"
+                    checked={isFolderSelected}
+                    aria-label={`Pilih folder ${entry.name}`}
+                    onChange={() => onToggleSelectFolder(entry.path)}
+                  />
+                )}
                 <button
                   type="button"
                   onClick={() => onOpenFolder(entry.path)}
@@ -260,10 +307,17 @@ export function FileTable({
                 onClick={() => onOpenFile(f)}
                 className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
               >
-                <IconFile size={20} className="shrink-0 text-[var(--text-muted)]" />
+                {previewKind(f.rel_path) === 'image' ? (
+                  <IconImage size={20} className="shrink-0 text-[var(--accent)]" />
+                ) : (
+                  <IconFile size={20} className="shrink-0 text-[var(--text-muted)]" />
+                )}
                 <div className="min-w-0 flex-1">
-                  <p className="m-0 truncate text-[15px] font-medium text-[var(--text)]">
-                    {entry.name}
+                  <p className="m-0 flex items-center gap-1.5 truncate text-[15px] font-medium text-[var(--text)]">
+                    <span className="truncate">{entry.name}</span>
+                    {starredIds?.has(f.file_id) && (
+                      <IconStar size={14} filled className="shrink-0 text-[var(--warn)]" />
+                    )}
                   </p>
                   <p className="mt-0.5 mb-0 text-xs text-[var(--text-muted)]">
                     {formatBytes(f.size_bytes)}
