@@ -35,7 +35,6 @@ import {
   IconList,
   IconPlus,
   IconRefresh,
-  IconSearch,
   IconUpload,
 } from '../lib/icons';
 import type { DirEntry, FileItem, UploadProgressItem, ViewMode } from '../lib/types';
@@ -81,10 +80,39 @@ function buildEntries(
     return recent;
   }
   if (q || typeFilter !== 'all') {
-    const filtered = cleanFiles
+    const matchedFiles: DirEntry[] = cleanFiles
       .filter((f) => !q || f.rel_path.toLowerCase().includes(q))
       .map((f) => ({ kind: 'file' as const, name: f.rel_path, path: f.rel_path, file: f }));
-    return sortEntriesByKey(filtered, sortBy);
+
+    if (q && typeFilter === 'all') {
+      const folderMeta = new Map<string, { count: number; size: number }>();
+      for (const f of files) {
+        const isKeep = baseName(f.rel_path) === '.keep';
+        const parts = f.rel_path.replace(/\\/g, '/').split('/');
+        let cur = '';
+        for (let i = 0; i < parts.length - 1; i++) {
+          cur = cur ? `${cur}/${parts[i]}` : parts[i];
+          if (!cur) continue;
+          const prev = folderMeta.get(cur) || { count: 0, size: 0 };
+          if (!isKeep) {
+            prev.count += 1;
+            prev.size += f.size_bytes;
+          }
+          folderMeta.set(cur, prev);
+        }
+      }
+      const matchedFolders: DirEntry[] = Array.from(folderMeta.entries())
+        .filter(([fp]) => fp.toLowerCase().includes(q))
+        .map(([fp, meta]) => ({
+          kind: 'folder' as const,
+          name: fp,
+          path: fp,
+          count: meta.count,
+          sizeBytes: meta.size,
+        }));
+      return sortEntriesByKey([...matchedFolders, ...matchedFiles], sortBy);
+    }
+    return sortEntriesByKey(matchedFiles, sortBy);
   }
 
   const prefix = cwd ? `${cwd}/` : '';
@@ -148,6 +176,7 @@ export function DrivePage({
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [searchFocusTick, setSearchFocusTick] = useState(0);
   const [renaming, setRenaming] = useState<FileItem | null>(null);
   const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<FileItem | null>(null);
@@ -330,7 +359,8 @@ export function DrivePage({
     const onKey = (ev: KeyboardEvent) => {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
         ev.preventDefault();
-        setPaletteOpen((v) => !v);
+        setPaletteOpen(true);
+        setSearchFocusTick((t) => t + 1);
         return;
       }
       const tag = (ev.target as HTMLElement | null)?.tagName;
@@ -597,33 +627,21 @@ export function DrivePage({
       </div>
 
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <IconSearch
-            size={16}
-            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]"
-          />
-          <input
-            type="search"
-            className="input pl-9"
-            placeholder="Cari file atau folder"
-            value={query}
-            onChange={(ev) => setQuery(ev.target.value)}
-            aria-label="Cari file atau folder"
-          />
-        </div>
+        <CommandPalette
+          query={query}
+          onQueryChange={setQuery}
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          focusTick={searchFocusTick}
+          files={files}
+          folders={allFolders}
+          onSelectFolder={(fp) => {
+            changeCwd(fp);
+            setQuery('');
+          }}
+          onSelectFile={(f) => setViewing(f)}
+        />
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="btn min-h-[44px] px-3 text-xs sm:min-h-[38px]"
-            onClick={() => setPaletteOpen(true)}
-            aria-label="Cari cepat file dan folder"
-          >
-            <IconSearch size={15} />
-            <span className="sm:hidden">Cari cepat</span>
-            <kbd className="mono hidden rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)] sm:inline">
-              Ctrl+K
-            </kbd>
-          </button>
           <CustomSelect<TypeFilter>
             compact
             value={typeFilter}
@@ -1142,19 +1160,6 @@ export function DrivePage({
               setModalBusy(false);
             }
           }}
-        />
-      )}
-
-      {paletteOpen && (
-        <CommandPalette
-          files={files}
-          folders={allFolders}
-          onSelectFolder={(fp) => {
-            changeCwd(fp);
-            setQuery('');
-          }}
-          onSelectFile={(f) => setViewing(f)}
-          onClose={() => setPaletteOpen(false)}
         />
       )}
 
