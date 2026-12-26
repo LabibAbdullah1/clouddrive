@@ -9,7 +9,7 @@ import {
   shareUrl,
   uploadWithProgress,
 } from '../lib/api';
-import { baseName, joinRelPath } from '../lib/format';
+import { baseName, formatDate, joinRelPath } from '../lib/format';
 import {
   IconChevronRight,
   IconCloud,
@@ -36,11 +36,23 @@ import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import { UploadBanner } from '../components/UploadBanner';
 import { ViewerModal } from '../components/ViewerModal';
 
-function buildShareEntries(files: FileItem[], cwd: string): DirEntry[] {
+function buildShareEntries(files: FileItem[], knownFolders: string[], cwd: string): DirEntry[] {
   const clean = files.filter((f) => baseName(f.rel_path) !== '.keep');
   const prefix = cwd ? `${cwd}/` : '';
   const folderCounts = new Map<string, number>();
   const items: DirEntry[] = [];
+
+  // Register empty folders returned from the server (.keep markers hidden).
+  for (const fp of knownFolders) {
+    if (prefix && !fp.startsWith(prefix)) continue;
+    const rest = prefix ? fp.slice(prefix.length) : fp;
+    if (!rest) continue;
+    const slash = rest.indexOf('/');
+    const dir = slash >= 0 ? rest.slice(0, slash) : rest;
+    if (dir && !folderCounts.has(dir)) {
+      folderCounts.set(dir, 0);
+    }
+  }
 
   for (const f of clean) {
     if (prefix && !f.rel_path.startsWith(prefix)) continue;
@@ -76,6 +88,10 @@ export function SharePortalPage({
   const [isFolder, setIsFolder] = useState(cfg.isFolder);
   const [permission, setPermission] = useState<'viewer' | 'editor'>(cfg.permission);
   const [folderName, setFolderName] = useState(cfg.name);
+  const [ownerUsername, setOwnerUsername] = useState('');
+  const [updatedBy, setUpdatedBy] = useState('');
+  const [updatedAt, setUpdatedAt] = useState('');
+  const [knownFolders, setKnownFolders] = useState<string[]>([]);
   const [singleFile, setSingleFile] = useState<FileItem | null>(null);
   const [files, setFiles] = useState<FileItem[]>([]);
   const [cwd, setCwd] = useState('');
@@ -99,8 +115,12 @@ export function SharePortalPage({
       const data = await fetchShareData(cfg);
       setIsFolder(data.is_folder);
       setPermission(data.permission);
+      setOwnerUsername(data.owner_username || '');
+      setUpdatedBy(data.updated_by || '');
+      setUpdatedAt(data.updated_at || '');
       if (data.is_folder) {
         setFolderName(data.name || cfg.name);
+        setKnownFolders(Array.isArray(data.folders) ? data.folders : []);
         setFiles(Array.isArray(data.files) ? data.files : []);
       } else if (data.file) {
         setSingleFile(data.file);
@@ -117,7 +137,7 @@ export function SharePortalPage({
     void load();
   }, [load]);
 
-  const entries = useMemo(() => buildShareEntries(files, cwd), [files, cwd]);
+  const entries = useMemo(() => buildShareEntries(files, knownFolders, cwd), [files, knownFolders, cwd]);
   const crumbs = cwd ? cwd.split('/') : [];
 
   const downloadFile = (file?: FileItem) => {
@@ -203,8 +223,11 @@ export function SharePortalPage({
         {!loading && !error && !isFolder && singleFile && (
           <div className="surface-card mx-auto max-w-xl p-6 text-center">
             <h1 className="m-0 break-words text-lg font-semibold">{baseName(singleFile.rel_path)}</h1>
-            <p className="mt-1 mb-5 text-sm text-[var(--text-muted)]">
-              File bersama · Akses {canEdit ? 'Editor' : 'Lihat saja'}
+            <p className="mt-1.5 mb-5 text-sm text-[var(--text-muted)]">
+              {ownerUsername ? `Dibagikan oleh ${ownerUsername} · ` : ''}
+              Akses {canEdit ? 'Editor' : 'Lihat saja'}
+              {updatedBy ? ` · Terakhir diubah oleh ${updatedBy}` : ''}
+              {updatedAt ? ` (${formatDate(updatedAt)})` : ''}
             </p>
             <div className="flex flex-wrap justify-center gap-2">
               <button type="button" className="btn btn-primary" onClick={() => setViewing(singleFile)}>
@@ -220,10 +243,25 @@ export function SharePortalPage({
 
         {!loading && !error && isFolder && (
           <>
-            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
+            <div className="surface-card mb-4 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
                 <h1 className="m-0 break-words text-xl font-semibold tracking-tight">{folderName}</h1>
-                <nav className="mt-1 flex flex-wrap items-center gap-1 text-sm text-[var(--text-muted)]" aria-label="Breadcrumb folder bersama">
+                <p className="mt-1 mb-0 text-xs text-[var(--text-muted)]">
+                  {ownerUsername ? (
+                    <>
+                      Dibagikan oleh <strong className="text-[var(--text)]">{ownerUsername}</strong>
+                    </>
+                  ) : (
+                    'Folder bersama'
+                  )}
+                  {updatedBy && (
+                    <>
+                      {' · '}Terakhir diubah oleh <strong className="text-[var(--text)]">{updatedBy}</strong>
+                      {updatedAt ? ` (${formatDate(updatedAt)})` : ''}
+                    </>
+                  )}
+                </p>
+                <nav className="mt-2 flex flex-wrap items-center gap-1 text-sm text-[var(--text-muted)]" aria-label="Breadcrumb folder bersama">
                   <button
                     type="button"
                     className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
@@ -411,7 +449,8 @@ export function SharePortalPage({
             setModalBusy(true);
             setModalError('');
             try {
-              await shareCreateFile(cfg, joinRelPath(cwd, `${name}/.keep`), '');
+              const cleanName = name.replace(/^\/+|\/+$/g, '');
+              await shareCreateFile(cfg, joinRelPath(cwd, `${cleanName}/.keep`), '');
               setNewFolderOpen(false);
               await load();
             } catch (err) {

@@ -1,4 +1,4 @@
-package db
+﻿package db
 
 import (
 	"context"
@@ -200,4 +200,26 @@ func (s *Store) ListStarredFileIDs(ctx context.Context, userID string) ([]string
 		}
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) GetLatestOriginByFileID(ctx context.Context, fileID string) (origin string, at time.Time) {
+	var created string
+	if err := s.sql.QueryRowContext(ctx,
+		`SELECT origin_client_id, created_at FROM change_log WHERE file_id = ? ORDER BY seq DESC LIMIT 1`,
+		fileID,
+	).Scan(&origin, &created); err == nil {
+		at, _ = time.Parse(time.RFC3339Nano, created)
+	}
+	return
+}
+
+func (s *Store) GetLatestOriginByPrefix(ctx context.Context, folderPrefix string) (origin string, at time.Time) {
+	var created string
+	if err := s.sql.QueryRowContext(ctx,
+		`SELECT origin_client_id, created_at FROM change_log WHERE rel_path LIKE ? ORDER BY seq DESC LIMIT 1`,
+		folderPrefix+"/%",
+	).Scan(&origin, &created); err == nil {
+		at, _ = time.Parse(time.RFC3339Nano, created)
+	}
+	return
 }

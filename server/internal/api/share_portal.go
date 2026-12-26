@@ -160,6 +160,22 @@ func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/s/"+token+"?"+s.shareQuery(token, expUnix), http.StatusSeeOther)
 }
 
+func friendlyEditorName(origin, ownerUsername string) string {
+	switch strings.ToLower(strings.TrimSpace(origin)) {
+	case "", "web-ui", "webdav":
+		if ownerUsername != "" {
+			return ownerUsername
+		}
+		return "Pemilik"
+	case "share_editor", "share":
+		return "Editor link"
+	case "share_drop":
+		return "Penerima link"
+	default:
+		return origin
+	}
+}
+
 func (s *Server) handleShareData(w http.ResponseWriter, r *http.Request) {
 	sh, token, _, ok := s.resolveSignedShare(w, r)
 	if !ok {
@@ -169,21 +185,34 @@ func (s *Server) handleShareData(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "password required", false)
 		return
 	}
+	ownerUsername := ""
+	if owner, err := s.db.GetUserByID(r.Context(), sh.CreatedBy); err == nil {
+		ownerUsername = owner.Username
+	}
 	if !sh.IsFolder {
 		f, err := s.db.GetFileByID(r.Context(), sh.FileID)
 		if err != nil || f.IsDeleted {
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
 			return
 		}
+		origin, at := s.db.GetLatestOriginByFileID(r.Context(), f.FileID)
+		updatedAt := f.UpdatedAt
+		if !at.IsZero() {
+			updatedAt = at
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"is_folder":  false,
-			"permission": sh.Permission,
+			"is_folder":      false,
+			"permission":     sh.Permission,
+			"owner_username": ownerUsername,
+			"updated_by":     friendlyEditorName(origin, ownerUsername),
+			"updated_at":     updatedAt,
 			"file": map[string]any{
 				"file_id":    f.FileID,
 				"rel_path":   f.RelPath,
 				"name":       filepath.Base(f.RelPath),
 				"size_bytes": f.SizeBytes,
 				"version":    f.Version,
+				"updated_at": updatedAt,
 			},
 		})
 		return
@@ -201,27 +230,52 @@ func (s *Server) handleShareData(w http.ResponseWriter, r *http.Request) {
 		Name      string `json:"name"`
 		SizeBytes int64  `json:"size_bytes"`
 		Version   int64  `json:"version"`
+		UpdatedAt string `json:"updated_at,omitempty"`
 	}
 	files := make([]item, 0)
+	folderSet := make(map[string]bool)
 	for _, f := range all {
-		if !strings.HasPrefix(f.RelPath, rootPrefix) || isSystemSecretPath(f.RelPath) || filepath.Base(f.RelPath) == ".keep" {
+		if !strings.HasPrefix(f.RelPath, rootPrefix) || isSystemSecretPath(f.RelPath) {
 			continue
 		}
 		rel := strings.TrimPrefix(f.RelPath, rootPrefix)
+		parts := strings.Split(rel, "/")
+		for i := 0; i < len(parts)-1; i++ {
+			sub := strings.Join(parts[:i+1], "/")
+			if sub != "" {
+				folderSet[sub] = true
+			}
+		}
+		if filepath.Base(rel) == ".keep" {
+			continue
+		}
 		files = append(files, item{
 			FileID:    f.FileID,
 			RelPath:   rel,
 			Name:      filepath.Base(rel),
 			SizeBytes: f.SizeBytes,
 			Version:   f.Version,
+			UpdatedAt: f.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"is_folder":  true,
-		"permission": sh.Permission,
-		"name":       filepath.Base(sh.FolderPath),
-		"files":      files,
-	})
+	folders := make([]string, 0, len(folderSet))
+	for fp := range folderSet {
+		folders = append(folders, fp)
+	}
+	origin, at := s.db.GetLatestOriginByPrefix(r.Context(), sh.FolderPath)
+	resp := map[string]any{
+		"is_folder":      true,
+		"permission":     sh.Permission,
+		"name":           filepath.Base(sh.FolderPath),
+		"owner_username": ownerUsername,
+		"updated_by":     friendlyEditorName(origin, ownerUsername),
+		"folders":        folders,
+		"files":          files,
+	}
+	if !at.IsZero() {
+		resp["updated_at"] = at
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleShareDownload(w http.ResponseWriter, r *http.Request) {

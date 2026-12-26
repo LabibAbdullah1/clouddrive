@@ -465,6 +465,10 @@ export async function fetchShareData(cfg: ShareBootstrap): Promise<{
   is_folder: boolean;
   permission: 'viewer' | 'editor';
   name?: string;
+  owner_username?: string;
+  updated_by?: string;
+  updated_at?: string;
+  folders?: string[];
   file?: FileItem;
   files?: FileItem[];
 }> {
