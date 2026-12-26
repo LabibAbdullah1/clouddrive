@@ -1,5 +1,6 @@
 import { formatBytes, formatDate } from '../lib/format';
 import {
+  IconCopy,
   IconDownload,
   IconEdit,
   IconFile,
@@ -23,6 +24,10 @@ export function FileTable({
   onDownload,
   onRename,
   onMove,
+  onCutFile,
+  onCopyFile,
+  onCutFolder,
+  onCopyFolder,
   onShareFile,
   onShareFolder,
   onDelete,
@@ -38,6 +43,10 @@ export function FileTable({
   onDownload: (file: FileItem) => void;
   onRename?: (file: FileItem) => void;
   onMove?: (file: FileItem) => void;
+  onCutFile?: (file: FileItem) => void;
+  onCopyFile?: (file: FileItem) => void;
+  onCutFolder?: (path: string) => void;
+  onCopyFolder?: (path: string) => void;
   onShareFile?: (file: FileItem) => void;
   onShareFolder?: (path: string) => void;
   onDelete?: (file: FileItem) => void;
@@ -54,6 +63,12 @@ export function FileTable({
     const items: ActionMenuItem[] = [
       { label: 'Buka folder', icon: <IconFolder size={15} />, onSelect: () => onOpenFolder(path) },
     ];
+    if (canEdit && onCutFolder) {
+      items.push({ label: 'Potong (Pindahkan)', icon: <IconFolderMove size={15} />, onSelect: () => onCutFolder(path) });
+    }
+    if (canEdit && onCopyFolder) {
+      items.push({ label: 'Salin folder', icon: <IconCopy size={15} />, onSelect: () => onCopyFolder(path) });
+    }
     if (canShare && onShareFolder) {
       items.push({ label: 'Bagikan', icon: <IconShare size={15} />, onSelect: () => onShareFolder(path) });
     }
@@ -68,8 +83,13 @@ export function FileTable({
     if (canEdit && onRename) {
       items.push({ label: 'Ubah nama', icon: <IconEdit size={15} />, onSelect: () => onRename(f) });
     }
-    if (canEdit && onMove) {
+    if (canEdit && onCutFile) {
+      items.push({ label: 'Potong (Pindahkan)', icon: <IconFolderMove size={15} />, onSelect: () => onCutFile(f) });
+    } else if (canEdit && onMove) {
       items.push({ label: 'Pindahkan', icon: <IconFolderMove size={15} />, onSelect: () => onMove(f) });
+    }
+    if (canEdit && onCopyFile) {
+      items.push({ label: 'Salin', icon: <IconCopy size={15} />, onSelect: () => onCopyFile(f) });
     }
     if (canShare && onShareFile) {
       items.push({ label: 'Bagikan', icon: <IconShare size={15} />, onSelect: () => onShareFile(f) });

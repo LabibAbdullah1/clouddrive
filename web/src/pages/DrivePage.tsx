@@ -1,6 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   adminDownloadUrl,
+  copyFile,
+  copyFolder,
   createFile,
   createShare,
   deleteFile,
@@ -8,11 +10,12 @@ import {
   fetchAuthenticatedBlobUrl,
   fetchAuthenticatedText,
   fetchDocxPreview,
+  moveFolder,
   renameFile,
   saveFileContent,
   uploadWithProgress,
 } from '../lib/api';
-import { baseName, joinRelPath } from '../lib/format';
+import { baseName, joinRelPath, previewKind } from '../lib/format';
 import {
   IconChevronRight,
   IconGrid,
@@ -24,6 +27,7 @@ import {
 } from '../lib/icons';
 import type { DirEntry, FileItem, UploadProgressItem, ViewMode } from '../lib/types';
 import { BulkActionBar } from '../components/BulkActionBar';
+import { ClipboardBar, type ClipboardItem } from '../components/ClipboardBar';
 import { FileGrid } from '../components/FileGrid';
 import { FileTable } from '../components/FileTable';
 import { ConfirmModal, CreateShareModal, MoveModal, PromptModal } from '../components/Modals';
@@ -31,14 +35,59 @@ import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 import { UploadBanner } from '../components/UploadBanner';
 import { ViewerModal } from '../components/ViewerModal';
 
-function buildEntries(files: FileItem[], cwd: string, query: string): DirEntry[] {
-  const cleanFiles = files.filter((f) => baseName(f.rel_path) !== '.keep');
+type SortKey = 'name-asc' | 'name-desc' | 'size-desc' | 'size-asc' | 'date-desc' | 'date-asc';
+type TypeFilter = 'all' | 'image' | 'doc' | 'video' | 'audio';
+
+function matchesFilter(relPath: string, filter: TypeFilter): boolean {
+  if (filter === 'all') return true;
+  const k = previewKind(relPath);
+  if (filter === 'image') return k === 'image';
+  if (filter === 'video') return k === 'video';
+  if (filter === 'audio') return k === 'audio';
+  return k === 'pdf' || k === 'docx' || k === 'text';
+}
+
+function sortEntries(list: DirEntry[], sortBy: SortKey): DirEntry[] {
+  return [...list].sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+    if (a.kind === 'folder' && b.kind === 'folder') {
+      return sortBy === 'name-desc' ? b.name.localeCompare(a.name) : a.name.localeCompare(b.name);
+    }
+    const fa = (a as Extract<DirEntry, { kind: 'file' }>).file;
+    const fb = (b as Extract<DirEntry, { kind: 'file' }>).file;
+    switch (sortBy) {
+      case 'name-desc':
+        return b.name.localeCompare(a.name);
+      case 'size-desc':
+        return fb.size_bytes - fa.size_bytes;
+      case 'size-asc':
+        return fa.size_bytes - fb.size_bytes;
+      case 'date-desc':
+        return (fb.updated_at || '').localeCompare(fa.updated_at || '');
+      case 'date-asc':
+        return (fa.updated_at || '').localeCompare(fb.updated_at || '');
+      default:
+        return a.name.localeCompare(b.name);
+    }
+  });
+}
+
+function buildEntries(
+  files: FileItem[],
+  cwd: string,
+  query: string,
+  sortBy: SortKey,
+  typeFilter: TypeFilter,
+): DirEntry[] {
+  const cleanFiles = files.filter(
+    (f) => baseName(f.rel_path) !== '.keep' && matchesFilter(f.rel_path, typeFilter),
+  );
   const q = query.trim().toLowerCase();
-  if (q) {
-    return cleanFiles
-      .filter((f) => f.rel_path.toLowerCase().includes(q))
-      .map((f) => ({ kind: 'file' as const, name: f.rel_path, path: f.rel_path, file: f }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+  if (q || typeFilter !== 'all') {
+    const filtered = cleanFiles
+      .filter((f) => !q || f.rel_path.toLowerCase().includes(q))
+      .map((f) => ({ kind: 'file' as const, name: f.rel_path, path: f.rel_path, file: f }));
+    return sortEntries(filtered, sortBy);
   }
 
   const prefix = cwd ? `${cwd}/` : '';
@@ -57,12 +106,14 @@ function buildEntries(files: FileItem[], cwd: string, query: string): DirEntry[]
     }
   }
 
-  const folders: DirEntry[] = Array.from(folderCounts.entries())
-    .map(([name, count]) => ({ kind: 'folder' as const, name, path: joinRelPath(cwd, name), count }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const folders: DirEntry[] = Array.from(folderCounts.entries()).map(([name, count]) => ({
+    kind: 'folder' as const,
+    name,
+    path: joinRelPath(cwd, name),
+    count,
+  }));
 
-  items.sort((a, b) => a.name.localeCompare(b.name));
-  return [...folders, ...items];
+  return sortEntries([...folders, ...items], sortBy);
 }
 
 export function DrivePage({
@@ -95,13 +146,22 @@ export function DrivePage({
   const [movingFiles, setMovingFiles] = useState<FileItem[] | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [clipboard, setClipboard] = useState<ClipboardItem | null>(null);
+  const [pasteBusy, setPasteBusy] = useState(false);
+  const [pasteError, setPasteError] = useState('');
+  const [sortBy, setSortBy] = useState<SortKey>('name-asc');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [sharing, setSharing] = useState<{ label: string; isFolder: boolean; fileId?: string; folderPath?: string } | null>(null);
   const [shareUrlResult, setShareUrlResult] = useState('');
   const [modalBusy, setModalBusy] = useState(false);
   const [modalError, setModalError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
 
-  const entries = useMemo(() => buildEntries(files, cwd, query), [files, cwd, query]);
+  const entries = useMemo(
+    () => buildEntries(files, cwd, query, sortBy, typeFilter),
+    [files, cwd, query, sortBy, typeFilter],
+  );
   const crumbs = cwd ? cwd.split('/') : [];
   const allFolders = useMemo(() => {
     const set = new Set<string>();
@@ -145,14 +205,72 @@ export function DrivePage({
     setSelectedIds(new Set());
   };
 
+  const handlePaste = async () => {
+    if (!clipboard || pasteBusy) return;
+    setPasteBusy(true);
+    setPasteError('');
+    try {
+      for (const f of clipboard.files) {
+        if (clipboard.mode === 'cut') {
+          const target = joinRelPath(cwd, baseName(f.rel_path));
+          if (target !== f.rel_path) {
+            await renameFile(f.file_id, target, f.version);
+          }
+        } else {
+          await copyFile(f.file_id, cwd);
+        }
+      }
+      for (const fp of clipboard.folders) {
+        if (clipboard.mode === 'cut') {
+          await moveFolder(fp, cwd);
+        } else {
+          await copyFolder(fp, cwd);
+        }
+      }
+      if (clipboard.mode === 'cut') setClipboard(null);
+      setSelectedIds(new Set());
+      await onRefresh();
+    } catch (err) {
+      setPasteError(err instanceof Error ? err.message : 'Gagal menempel item.');
+    } finally {
+      setPasteBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      const tag = (ev.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!(ev.ctrlKey || ev.metaKey)) return;
+      const key = ev.key.toLowerCase();
+      if ((key === 'x' || key === 'c') && selectedFiles.length > 0) {
+        ev.preventDefault();
+        setPasteError('');
+        setClipboard({
+          mode: key === 'x' ? 'cut' : 'copy',
+          files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
+          folders: [],
+        });
+      } else if (key === 'v' && clipboard) {
+        ev.preventDefault();
+        void handlePaste();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   const handleUploadFiles = (fileList: FileList | File[]) => {
     const arr = Array.from(fileList);
     if (arr.length === 0) return;
 
     arr.forEach((file) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
+      const subDir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+      const targetFolder = joinRelPath(cwd, subDir);
       const fd = new FormData();
-      fd.append('folder', cwd);
+      fd.append('folder', targetFolder);
       fd.append('file', file);
 
       const { promise, abort } = uploadWithProgress('/api/v1/files/upload', fd, {
@@ -268,6 +386,17 @@ export function DrivePage({
               ev.currentTarget.value = '';
             }}
           />
+          <input
+            ref={folderInputRef}
+            type="file"
+            multiple
+            hidden
+            {...({ webkitdirectory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
+            onChange={(ev) => {
+              if (ev.target.files?.length) handleUploadFiles(ev.target.files);
+              ev.currentTarget.value = '';
+            }}
+          />
           <button
             type="button"
             className="btn btn-primary"
@@ -275,6 +404,14 @@ export function DrivePage({
           >
             <IconUpload size={16} />
             <span>Upload</span>
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => folderInputRef.current?.click()}
+          >
+            <IconUpload size={16} />
+            <span>Upload Folder</span>
           </button>
           <button
             type="button"
@@ -316,7 +453,32 @@ export function DrivePage({
             aria-label="Cari file atau folder"
           />
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            className="input w-auto min-h-[38px] py-1 text-xs"
+            value={typeFilter}
+            onChange={(ev) => setTypeFilter(ev.target.value as TypeFilter)}
+            aria-label="Filter tipe file"
+          >
+            <option value="all">Semua tipe</option>
+            <option value="image">Gambar</option>
+            <option value="doc">Dokumen</option>
+            <option value="video">Video</option>
+            <option value="audio">Audio</option>
+          </select>
+          <select
+            className="input w-auto min-h-[38px] py-1 text-xs"
+            value={sortBy}
+            onChange={(ev) => setSortBy(ev.target.value as SortKey)}
+            aria-label="Urutkan daftar"
+          >
+            <option value="name-asc">Nama A-Z</option>
+            <option value="name-desc">Nama Z-A</option>
+            <option value="size-desc">Terbesar</option>
+            <option value="size-asc">Terkecil</option>
+            <option value="date-desc">Terbaru</option>
+            <option value="date-asc">Terlama</option>
+          </select>
           <button
             type="button"
             className={`btn px-3 ${viewMode === 'list' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : ''}`}
@@ -358,11 +520,43 @@ export function DrivePage({
         onDismiss={(id) => setUploads((prev) => prev.filter((u) => u.id !== id))}
       />
 
+      <ClipboardBar
+        clipboard={clipboard}
+        currentFolder={cwd}
+        busy={pasteBusy}
+        onPaste={() => void handlePaste()}
+        onCancel={() => {
+          setClipboard(null);
+          setPasteError('');
+        }}
+      />
+      {pasteError && (
+        <p className="mb-3 mt-0 text-xs font-medium text-[var(--danger)]" role="alert">
+          {pasteError}
+        </p>
+      )}
+
       <BulkActionBar
         count={selectedFiles.length}
         canEdit
         busy={bulkBusy}
         onClear={() => setSelectedIds(new Set())}
+        onCut={() => {
+          setPasteError('');
+          setClipboard({
+            mode: 'cut',
+            files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
+            folders: [],
+          });
+        }}
+        onCopy={() => {
+          setPasteError('');
+          setClipboard({
+            mode: 'copy',
+            files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
+            folders: [],
+          });
+        }}
         onDownload={async () => {
           if (selectedFiles.length === 1) {
             await handleDownload(selectedFiles[0]);
@@ -430,6 +624,22 @@ export function DrivePage({
             setModalError('');
             setMovingFiles([f]);
           }}
+          onCutFile={(f) => {
+            setPasteError('');
+            setClipboard({ mode: 'cut', files: [{ file_id: f.file_id, rel_path: f.rel_path, version: f.version }], folders: [] });
+          }}
+          onCopyFile={(f) => {
+            setPasteError('');
+            setClipboard({ mode: 'copy', files: [{ file_id: f.file_id, rel_path: f.rel_path, version: f.version }], folders: [] });
+          }}
+          onCutFolder={(p) => {
+            setPasteError('');
+            setClipboard({ mode: 'cut', files: [], folders: [p] });
+          }}
+          onCopyFolder={(p) => {
+            setPasteError('');
+            setClipboard({ mode: 'copy', files: [], folders: [p] });
+          }}
           onShareFile={(f) => {
             setModalError('');
             setShareUrlResult('');
@@ -462,6 +672,22 @@ export function DrivePage({
           onMove={(f) => {
             setModalError('');
             setMovingFiles([f]);
+          }}
+          onCutFile={(f) => {
+            setPasteError('');
+            setClipboard({ mode: 'cut', files: [{ file_id: f.file_id, rel_path: f.rel_path, version: f.version }], folders: [] });
+          }}
+          onCopyFile={(f) => {
+            setPasteError('');
+            setClipboard({ mode: 'copy', files: [{ file_id: f.file_id, rel_path: f.rel_path, version: f.version }], folders: [] });
+          }}
+          onCutFolder={(p) => {
+            setPasteError('');
+            setClipboard({ mode: 'cut', files: [], folders: [p] });
+          }}
+          onCopyFolder={(p) => {
+            setPasteError('');
+            setClipboard({ mode: 'copy', files: [], folders: [p] });
           }}
           onShareFile={(f) => {
             setModalError('');
@@ -667,6 +893,7 @@ export function DrivePage({
                 allow_upload: opts.allowUpload,
                 password: opts.password || undefined,
                 expires_in_hours: opts.expiresInHours,
+                max_downloads: opts.maxDownloads,
               });
               setShareUrlResult(res.share_path);
               await onCreatedShare();

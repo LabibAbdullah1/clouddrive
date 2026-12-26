@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { IconClose, IconCopy } from '../lib/icons';
 import type { ShareLinkItem } from '../lib/types';
 
@@ -164,6 +164,7 @@ export function CreateShareModal({
     allowUpload: boolean;
     password: string;
     expiresInHours: number;
+    maxDownloads: number;
   }) => void;
   onClose: () => void;
 }) {
@@ -171,6 +172,7 @@ export function CreateShareModal({
   const [allowUpload, setAllowUpload] = useState(false);
   const [password, setPassword] = useState('');
   const [expiresInHours, setExpiresInHours] = useState(24);
+  const [maxDownloads, setMaxDownloads] = useState(0);
   const [copied, setCopied] = useState(false);
 
   if (createdUrl) {
@@ -221,6 +223,7 @@ export function CreateShareModal({
             allowUpload: isFolder && (allowUpload || permission === 'editor'),
             password,
             expiresInHours,
+            maxDownloads,
           });
         }}
       >
@@ -266,6 +269,24 @@ export function CreateShareModal({
             <option value={168}>7 hari</option>
             <option value={720}>30 hari</option>
             <option value={0}>Tanpa batas waktu</option>
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="share-maxdl" className="mb-1.5 block text-sm font-medium">
+            Batas download
+          </label>
+          <select
+            id="share-maxdl"
+            className="input"
+            value={maxDownloads}
+            onChange={(ev) => setMaxDownloads(Number(ev.target.value))}
+          >
+            <option value={0}>Tanpa batas</option>
+            <option value={1}>1x (One-time link)</option>
+            <option value={5}>5x download</option>
+            <option value={10}>10x download</option>
+            <option value={25}>25x download</option>
           </select>
         </div>
 

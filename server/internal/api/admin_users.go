@@ -152,6 +152,8 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 	if rootPrefix != "" {
 		_ = os.MkdirAll(filepath.Join(s.store.RootDir(), filepath.FromSlash(rootPrefix)), 0o755)
 	}
+	me, _ := userFromContext(r.Context())
+	s.audit(r, me.UserID, me.Username, "user.create", u.Username)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"user_id":     u.UserID,
 		"username":    u.Username,
@@ -214,6 +216,8 @@ func (s *Server) handleAdminResetUserPassword(w http.ResponseWriter, r *http.Req
 		return
 	}
 	_ = s.db.RevokeAllUserDevices(r.Context(), userID)
+	me, _ := userFromContext(r.Context())
+	s.audit(r, me.UserID, me.Username, "user.reset_password", userID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -249,5 +253,6 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to delete user", true)
 		return
 	}
+	s.audit(r, me.UserID, me.Username, "user.delete", target.Username)
 	w.WriteHeader(http.StatusNoContent)
 }

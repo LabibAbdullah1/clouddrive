@@ -99,6 +99,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.requireAuth(s.handleLogout))
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleAuthMe))
 	s.mux.HandleFunc("POST /api/v1/auth/change-password", s.requireAuth(s.handleChangeOwnPassword))
+	s.mux.HandleFunc("GET /api/v1/auth/2fa/status", s.requireAuth(s.handleTOTPStatus))
+	s.mux.HandleFunc("POST /api/v1/auth/2fa/setup", s.requireAuth(s.handleTOTPSetup))
+	s.mux.HandleFunc("POST /api/v1/auth/2fa/enable", s.requireAuth(s.handleTOTPEnable))
+	s.mux.HandleFunc("POST /api/v1/auth/2fa/disable", s.requireAuth(s.handleTOTPDisable))
+	s.mux.HandleFunc("GET /api/v1/devices", s.requireAuth(s.handleListDevices))
 	s.mux.HandleFunc("DELETE /api/v1/devices/{client_id}", s.requireAuth(s.handleRevokeDevice))
 
 	s.mux.HandleFunc("GET /api/v1/admin/users", s.requireSuperAdmin(s.handleAdminListUsers))
@@ -106,6 +111,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/quota", s.requireSuperAdmin(s.handleAdminUpdateUserQuota))
 	s.mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/password", s.requireSuperAdmin(s.handleAdminResetUserPassword))
 	s.mux.HandleFunc("DELETE /api/v1/admin/users/{user_id}", s.requireSuperAdmin(s.handleAdminDeleteUser))
+	s.mux.HandleFunc("GET /api/v1/admin/audit", s.requireSuperAdmin(s.handleAdminListAudit))
 
 	s.mux.HandleFunc("GET /api/v1/sync/manifest", s.requireAuth(s.handleManifest))
 
@@ -118,6 +124,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/storage/quota", s.requireAuth(s.handleStorageQuota))
 	s.mux.HandleFunc("GET /api/v1/files", s.requireAuth(s.handleListFiles))
 	s.mux.HandleFunc("GET /api/v1/files/trash", s.requireAuth(s.handleListTrash))
+	s.mux.HandleFunc("DELETE /api/v1/files/trash", s.requireAuth(s.handleEmptyTrash))
+	s.mux.HandleFunc("POST /api/v1/files/copy", s.requireAuth(s.handleCopyFile))
+	s.mux.HandleFunc("POST /api/v1/folders/move", s.requireAuth(s.handleMoveFolder))
+	s.mux.HandleFunc("POST /api/v1/folders/copy", s.requireAuth(s.handleCopyFolder))
 	s.mux.HandleFunc("POST /api/v1/files/create", s.requireAuth(s.handleCreateFile))
 	s.mux.HandleFunc("POST /api/v1/files/upload", s.requireAuth(s.handleWebUpload))
 	s.mux.HandleFunc("GET /api/v1/files/download", s.requireAuth(s.handleDownload))
@@ -169,6 +179,7 @@ type loginRequest struct {
 	Password   string `json:"password"`
 	ClientID   string `json:"client_id"`
 	DeviceName string `json:"device_name"`
+	TOTPCode   string `json:"totp_code"`
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -209,11 +220,26 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(req.Password)); err != nil {
 		s.limiter.recordFailure(ip)
 		s.limiter.recordFailure(userKey)
+		s.audit(r, u.UserID, u.Username, "auth.login_failed", req.ClientID)
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid credentials", false)
 		return
 	}
+	if totpRec, err := s.db.GetUserTOTP(r.Context(), u.UserID); err == nil && totpRec.Enabled {
+		if strings.TrimSpace(req.TOTPCode) == "" {
+			writeError(w, http.StatusUnauthorized, "TOTP_REQUIRED", "masukkan kode 2FA 6 digit", false)
+			return
+		}
+		if !verifyTOTP(totpRec.Secret, req.TOTPCode, time.Now()) {
+			s.limiter.recordFailure(ip)
+			s.limiter.recordFailure(userKey)
+			s.audit(r, u.UserID, u.Username, "auth.totp_failed", req.ClientID)
+			writeError(w, http.StatusUnauthorized, "INVALID_TOTP", "kode 2FA salah", false)
+			return
+		}
+	}
 	s.limiter.reset(ip)
 	s.limiter.reset(userKey)
+	s.audit(r, u.UserID, u.Username, "auth.login", req.ClientID)
 
 	rawBytes := make([]byte, 24)
 	_, _ = rand.Read(rawBytes)

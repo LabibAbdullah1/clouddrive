@@ -25,8 +25,10 @@ import type {
 } from './lib/types';
 import { AppShell } from './components/AppShell';
 import { ModalFrame } from './components/Modals';
+import { AuditPage } from './pages/AuditPage';
 import { DrivePage } from './pages/DrivePage';
 import { LoginPage } from './pages/LoginPage';
+import { SecurityPage } from './pages/SecurityPage';
 import { SharePortalPage } from './pages/SharePortalPage';
 import { SharesPage } from './pages/SharesPage';
 import { TrashPage } from './pages/TrashPage';
@@ -272,6 +274,7 @@ export function App() {
           }}
         />
       )}
+      {section === 'security' && <SecurityPage />}
       {section === 'users' && me?.role === 'superadmin' && (
         <UsersPage
           me={me}
@@ -281,6 +284,7 @@ export function App() {
           onRefresh={refreshUsers}
         />
       )}
+      {section === 'audit' && me?.role === 'superadmin' && <AuditPage />}
       {pwOpen && (
         <ModalFrame title="Ganti password" onClose={() => setPwOpen(false)}>
           <form

@@ -1,0 +1,65 @@
+import { IconClose, IconCopy, IconFolderMove } from '../lib/icons';
+
+export interface ClipboardItem {
+  mode: 'cut' | 'copy';
+  files: { file_id: string; rel_path: string; version: number }[];
+  folders: string[];
+}
+
+export function ClipboardBar({
+  clipboard,
+  currentFolder,
+  busy,
+  onPaste,
+  onCancel,
+}: {
+  clipboard: ClipboardItem | null;
+  currentFolder: string;
+  busy?: boolean;
+  onPaste: () => void;
+  onCancel: () => void;
+}) {
+  if (!clipboard) return null;
+  const total = clipboard.files.length + clipboard.folders.length;
+  if (total === 0) return null;
+
+  const isCut = clipboard.mode === 'cut';
+  return (
+    <div
+      className="surface-card mb-3 flex flex-wrap items-center justify-between gap-2 border-[var(--accent)]/50 bg-[var(--surface-subtle)] px-3.5 py-2.5"
+      role="region"
+      aria-label="Clipboard pindah atau salin"
+    >
+      <div className="flex min-w-0 items-center gap-2 text-sm">
+        {isCut ? (
+          <IconFolderMove size={16} className="shrink-0 text-[var(--accent)]" />
+        ) : (
+          <IconCopy size={16} className="shrink-0 text-[var(--accent)]" />
+        )}
+        <span className="truncate font-medium text-[var(--text)]">
+          {isCut ? 'Potong' : 'Salin'} {total} item. Buka folder tujuan lalu klik Tempel.
+        </span>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          className="btn btn-primary min-h-[36px] px-3 text-xs"
+          disabled={busy}
+          onClick={onPaste}
+        >
+          {busy ? 'Memproses...' : `Tempel di ${currentFolder || 'Root'}`}
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost min-h-[36px] px-2 text-xs"
+          disabled={busy}
+          onClick={onCancel}
+          aria-label="Batal tempel"
+          title="Batal"
+        >
+          <IconClose size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}

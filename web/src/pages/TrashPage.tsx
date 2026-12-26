@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { purgeFile, restoreFile } from '../lib/api';
+import { emptyTrash, purgeFile, restoreFile } from '../lib/api';
 import { formatBytes, formatDate } from '../lib/format';
 import { IconRefresh, IconRestore, IconTrash } from '../lib/icons';
 import type { TrashItem } from '../lib/types';
@@ -18,6 +18,7 @@ export function TrashPage({
   onRefresh: () => Promise<void>;
 }) {
   const [purging, setPurging] = useState<TrashItem | null>(null);
+  const [emptying, setEmptying] = useState(false);
   const [busyId, setBusyId] = useState('');
 
   return (
@@ -29,14 +30,27 @@ export function TrashPage({
             File yang dihapus disimpan sementara sebelum dibersihkan permanen.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn px-3"
-          onClick={() => void onRefresh()}
-          aria-label="Muat ulang daftar sampah"
-        >
-          <IconRefresh size={17} />
-        </button>
+        <div className="flex gap-2">
+          {items.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-danger min-h-[38px] text-xs"
+              disabled={busyId === '__all__'}
+              onClick={() => setEmptying(true)}
+            >
+              <IconTrash size={15} />
+              <span>Kosongkan Sampah</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn px-3"
+            onClick={() => void onRefresh()}
+            aria-label="Muat ulang daftar sampah"
+          >
+            <IconRefresh size={17} />
+          </button>
+        </div>
       </div>
 
       {loading && <LoadingState message="Memuat daftar sampah..." />}
@@ -94,6 +108,27 @@ export function TrashPage({
             </div>
           ))}
         </div>
+      )}
+
+      {emptying && (
+        <ConfirmModal
+          title="Kosongkan Sampah?"
+          message={`Semua ${items.length} file di Sampah akan dihapus permanen dari disk server dan tidak dapat dipulihkan.`}
+          confirmLabel="Kosongkan"
+          danger
+          busy={busyId === '__all__'}
+          onClose={() => setEmptying(false)}
+          onConfirm={async () => {
+            setBusyId('__all__');
+            try {
+              await emptyTrash();
+              setEmptying(false);
+              await onRefresh();
+            } finally {
+              setBusyId('');
+            }
+          }}
+        />
       )}
 
       {purging && (

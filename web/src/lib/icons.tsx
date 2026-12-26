@@ -279,3 +279,19 @@ export function IconFolderMove(props: IconProps) {
     </IconBase>
   );
 }
+
+export function IconShield(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6L12 3Z" />
+    </IconBase>
+  );
+}
+
+export function IconActivity(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M3.5 12h4l2.5-6 4 12 2.5-6h4" />
+    </IconBase>
+  );
+}

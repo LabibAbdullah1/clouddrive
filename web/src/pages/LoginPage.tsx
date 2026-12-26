@@ -14,6 +14,8 @@ export function LoginPage({
 }) {
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [needTotp, setNeedTotp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -23,10 +25,16 @@ export function LoginPage({
     setBusy(true);
     setError('');
     try {
-      await loginAdmin(username.trim(), password);
+      await loginAdmin(username.trim(), password, needTotp ? totpCode : undefined);
       onSuccess();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 429) {
+      if (err instanceof ApiError && err.code === 'TOTP_REQUIRED') {
+        setNeedTotp(true);
+        setError('Masukkan kode 2FA 6 digit dari aplikasi authenticator Anda.');
+      } else if (err instanceof ApiError && err.code === 'INVALID_TOTP') {
+        setNeedTotp(true);
+        setError('Kode 2FA salah.');
+      } else if (err instanceof ApiError && err.status === 429) {
         setError(err.message);
       } else if (err instanceof ApiError && err.status === 401) {
         setError('Username atau password salah.');
@@ -93,6 +101,25 @@ export function LoginPage({
                 required
               />
             </div>
+
+            {needTotp && (
+              <div>
+                <label htmlFor="login-totp" className="mb-1.5 block text-sm font-medium">
+                  Kode 2FA (6 digit)
+                </label>
+                <input
+                  id="login-totp"
+                  className="input mono"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="123456"
+                  value={totpCode}
+                  onChange={(ev) => setTotpCode(ev.target.value)}
+                  required
+                  autoFocus
+                />
+              </div>
+            )}
 
             {error && (
               <p

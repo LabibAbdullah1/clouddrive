@@ -504,6 +504,7 @@ type createShareRequest struct {
 	FileID         string `json:"file_id"`
 	FolderPath     string `json:"folder_path"`
 	ExpiresInHours int    `json:"expires_in_hours"`
+	MaxDownloads   int64  `json:"max_downloads"`
 	Password       string `json:"password"`
 	Permission     string `json:"permission"`
 	AllowUpload    bool   `json:"allow_upload"`
@@ -641,18 +642,24 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.MaxDownloads > 0 {
+		_ = s.db.SetShareMaxDownloads(r.Context(), sh.ShareID, req.MaxDownloads)
+	}
+	s.audit(r, u.UserID, u.Username, "share.create", displayPath)
+
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"share_id":     sh.ShareID,
-		"file_id":      fileID,
-		"folder_path":  folderPath,
-		"is_folder":    sh.IsFolder,
-		"permission":   sh.Permission,
-		"allow_upload": sh.AllowUpload,
-		"rel_path":     displayPath,
-		"share_path":   signedPath,
-		"token_prefix": sh.TokenPrefix,
-		"has_password": sh.HasPassword,
-		"expires_at":   sh.ExpiresAt,
+		"share_id":      sh.ShareID,
+		"file_id":       fileID,
+		"folder_path":   folderPath,
+		"is_folder":     sh.IsFolder,
+		"permission":    sh.Permission,
+		"allow_upload":  sh.AllowUpload,
+		"rel_path":      displayPath,
+		"share_path":    signedPath,
+		"token_prefix":  sh.TokenPrefix,
+		"has_password":  sh.HasPassword,
+		"expires_at":    sh.ExpiresAt,
+		"max_downloads": req.MaxDownloads,
 	})
 }
 
@@ -695,7 +702,16 @@ func (s *Server) handleListShares(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list share links", true)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"shares": links})
+	maxMap, _ := s.db.GetShareDownloadCounts(r.Context(), dev.UserID)
+	type shareDTO struct {
+		db.ShareLink
+		MaxDownloads int64 `json:"max_downloads"`
+	}
+	out := make([]shareDTO, 0, len(links))
+	for _, l := range links {
+		out = append(out, shareDTO{ShareLink: l, MaxDownloads: maxMap[l.ShareID]})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"shares": out})
 }
 
 func (s *Server) handleRevokeShare(w http.ResponseWriter, r *http.Request) {
@@ -717,6 +733,10 @@ func (s *Server) resolveSignedShare(w http.ResponseWriter, r *http.Request) (db.
 	sh, err := s.db.GetActiveShareByTokenHash(r.Context(), hashShareToken(token))
 	if err != nil {
 		http.Error(w, "Link tidak ditemukan atau sudah kedaluwarsa.", http.StatusNotFound)
+		return db.ShareLink{}, "", 0, false
+	}
+	if maxDL, mErr := s.db.GetShareMaxDownloads(r.Context(), sh.ShareID); mErr == nil && maxDL > 0 && int64(sh.DownloadCount) >= maxDL {
+		http.Error(w, "Batas download link ini sudah habis.", http.StatusGone)
 		return db.ShareLink{}, "", 0, false
 	}
 	var expUnix int64

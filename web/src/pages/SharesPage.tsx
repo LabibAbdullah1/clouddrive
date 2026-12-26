@@ -81,6 +81,11 @@ export function SharesPage({
                   </div>
                   <p className="mt-1 mb-0 text-xs text-[var(--text-muted)]">
                     Kedaluwarsa: {sh.expires_at ? formatDate(sh.expires_at) : 'Tanpa batas waktu'}
+                    {sh.max_downloads && sh.max_downloads > 0
+                      ? ` · Download: ${sh.download_count || 0}/${sh.max_downloads}`
+                      : sh.download_count
+                        ? ` · Download: ${sh.download_count}`
+                        : ''}
                   </p>
                 </div>
 

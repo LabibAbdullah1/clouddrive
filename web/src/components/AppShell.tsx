@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  IconActivity,
   IconClose,
   IconCloud,
   IconFolder,
@@ -9,6 +10,7 @@ import {
   IconMoon,
   IconPanelCollapse,
   IconShare,
+  IconShield,
   IconSun,
   IconTrash,
   IconUsers,
@@ -20,7 +22,9 @@ const BASE_NAV_ITEMS: { id: NavSection; label: string; icon: typeof IconFolder; 
   { id: 'drive', label: 'File saya', icon: IconFolder },
   { id: 'shares', label: 'Link bersama', icon: IconShare },
   { id: 'trash', label: 'Sampah', icon: IconTrash },
+  { id: 'security', label: 'Keamanan', icon: IconShield },
   { id: 'users', label: 'Pengguna', icon: IconUsers, adminOnly: true },
+  { id: 'audit', label: 'Aktivitas', icon: IconActivity, adminOnly: true },
 ];
 
 export function AppShell({

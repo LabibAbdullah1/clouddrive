@@ -1,6 +1,24 @@
 export type ThemeMode = 'light' | 'dark';
 export type ViewMode = 'list' | 'grid';
-export type NavSection = 'drive' | 'shares' | 'trash' | 'users';
+export type NavSection = 'drive' | 'shares' | 'trash' | 'security' | 'users' | 'audit';
+
+export interface DeviceItem {
+  client_id: string;
+  device_name: string;
+  created_at: string;
+  last_seen_at?: string;
+  is_current: boolean;
+}
+
+export interface AuditLogItem {
+  log_id: string;
+  user_id: string;
+  username: string;
+  action: string;
+  target: string;
+  ip_address: string;
+  created_at: string;
+}
 
 export interface UserProfile {
   user_id: string;
@@ -52,6 +70,8 @@ export interface ShareLinkItem {
   share_path: string;
   token_prefix: string;
   has_password: boolean;
+  download_count?: number;
+  max_downloads?: number;
   expires_at?: string | null;
   created_at?: string;
 }

@@ -1,10 +1,12 @@
-import { IconClose, IconDownload, IconFolderMove, IconTrash } from '../lib/icons';
+import { IconClose, IconCopy, IconDownload, IconFolderMove, IconTrash } from '../lib/icons';
 
 export function BulkActionBar({
   count,
   canEdit,
   busy,
   onDownload,
+  onCut,
+  onCopy,
   onMove,
   onDelete,
   onClear,
@@ -13,6 +15,8 @@ export function BulkActionBar({
   canEdit: boolean;
   busy?: boolean;
   onDownload: () => void;
+  onCut?: () => void;
+  onCopy?: () => void;
   onMove?: () => void;
   onDelete?: () => void;
   onClear: () => void;
@@ -40,6 +44,28 @@ export function BulkActionBar({
           <IconDownload size={15} />
           <span>{count > 1 ? 'Download ZIP' : 'Download'}</span>
         </button>
+        {canEdit && onCut && (
+          <button
+            type="button"
+            className="btn min-h-[36px] px-3 text-xs"
+            disabled={busy}
+            onClick={onCut}
+          >
+            <IconFolderMove size={15} />
+            <span>Potong</span>
+          </button>
+        )}
+        {canEdit && onCopy && (
+          <button
+            type="button"
+            className="btn min-h-[36px] px-3 text-xs"
+            disabled={busy}
+            onClick={onCopy}
+          >
+            <IconCopy size={15} />
+            <span>Salin</span>
+          </button>
+        )}
         {canEdit && onMove && (
           <button
             type="button"

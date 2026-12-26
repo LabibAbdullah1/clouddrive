@@ -30,6 +30,7 @@ type BlobStore interface {
 	ReceivedChunks(uploadID string) ([]int, error)
 	Assemble(uploadID string, totalChunks int, relPath, expectedSHA256 string) (int64, string, error)
 	MoveBlob(oldRelPath, newRelPath string) error
+	CopyBlob(srcRelPath, dstRelPath string) (int64, string, error)
 	OpenBlob(relPath string) (*os.File, os.FileInfo, error)
 	WriteBlobStream(relPath string, r io.Reader) (int64, string, error)
 	MoveToTrash(fileID, relPath string) error
@@ -292,6 +293,15 @@ func (l *LocalStore) WriteBlobStream(relPath string, r io.Reader) (int64, string
 		return 0, "", err
 	}
 	return n, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func (l *LocalStore) CopyBlob(srcRelPath, dstRelPath string) (int64, string, error) {
+	src, _, err := l.OpenBlob(srcRelPath)
+	if err != nil {
+		return 0, "", err
+	}
+	defer src.Close()
+	return l.WriteBlobStream(dstRelPath, src)
 }
 
 func (l *LocalStore) MoveToTrash(fileID, relPath string) error {

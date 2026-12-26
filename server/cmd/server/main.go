@@ -106,15 +106,17 @@ func runServe(args []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Background orphan-chunk sweeper.
+	// Background orphan-chunk & expired-trash sweeper.
 	go func() {
-		ticker := time.NewTicker(time.Hour)
-		defer ticker.Stop()
+		chunkTicker := time.NewTicker(time.Hour)
+		trashTicker := time.NewTicker(6 * time.Hour)
+		defer chunkTicker.Stop()
+		defer trashTicker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case <-chunkTicker.C:
 				if removed, err := blobs.SweepExpiredChunks(cfg.ChunkTTL); err != nil {
 					slog.Warn("chunk sweep failed", "err", err)
 				} else if removed > 0 {
@@ -122,6 +124,25 @@ func runServe(args []string) {
 				}
 				if ids, err := store.ExpireUploadSessions(ctx, time.Now().UTC()); err == nil && len(ids) > 0 {
 					slog.Info("expired upload sessions in db", "count", len(ids))
+				}
+			case <-trashTicker.C:
+				now := time.Now().UTC()
+				deleted, err := store.ListDeletedFiles(ctx)
+				if err != nil {
+					continue
+				}
+				purged := 0
+				for _, f := range deleted {
+					if f.PurgeAfter != nil && now.After(*f.PurgeAfter) {
+						if rec, pErr := store.PurgeFileTx(ctx, f.FileID); pErr == nil {
+							_ = blobs.DeleteTrash(rec.FileID, rec.RelPath)
+							_ = blobs.DeleteBlob(rec.RelPath)
+							purged++
+						}
+					}
+				}
+				if purged > 0 {
+					slog.Info("auto-purged expired trash files", "count", purged)
 				}
 			}
 		}

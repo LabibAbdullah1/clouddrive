@@ -1,4 +1,6 @@
 import type {
+  AuditLogItem,
+  DeviceItem,
   FileItem,
   ManagedUser,
   ShareBootstrap,
@@ -12,9 +14,11 @@ const TOKEN_KEY = 'cd_token';
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -38,15 +42,17 @@ export function setToken(token: string) {
   }
 }
 
-async function parseErrorMessage(res: Response): Promise<string> {
+async function parseErrorInfo(res: Response): Promise<{ message: string; code?: string }> {
   const ct = res.headers.get('content-type') || '';
   if (ct.includes('application/json')) {
     const data = await res.json().catch(() => null);
-    if (data?.error?.message) return String(data.error.message);
-    if (data?.message) return String(data.message);
+    if (data?.error?.message) {
+      return { message: String(data.error.message), code: data?.error?.code ? String(data.error.code) : undefined };
+    }
+    if (data?.message) return { message: String(data.message) };
   }
   const text = await res.text().catch(() => '');
-  return text.trim() || `HTTP ${res.status}`;
+  return { message: text.trim() || `HTTP ${res.status}` };
 }
 
 async function request<T>(path: string, init: RequestInit = {}, auth = true): Promise<T> {
@@ -57,7 +63,8 @@ async function request<T>(path: string, init: RequestInit = {}, auth = true): Pr
   }
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
-    throw new ApiError(res.status, await parseErrorMessage(res));
+    const info = await parseErrorInfo(res);
+    throw new ApiError(res.status, info.message, info.code);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -109,7 +116,7 @@ export function uploadWithProgress(
   return { promise, abort: () => xhr.abort() };
 }
 
-export async function loginAdmin(username: string, password: string): Promise<string> {
+export async function loginAdmin(username: string, password: string, totpCode?: string): Promise<string> {
   const data = await request<{ access_token: string }>(
     '/api/v1/auth/login',
     {
@@ -120,12 +127,52 @@ export async function loginAdmin(username: string, password: string): Promise<st
         password,
         client_id: 'web-ui',
         device_name: 'CloudDrive Web UI',
+        totp_code: totpCode || undefined,
       }),
     },
     false,
   );
   setToken(data.access_token);
   return data.access_token;
+}
+
+export async function fetchDevices(): Promise<DeviceItem[]> {
+  const data = await request<{ devices?: DeviceItem[] }>('/api/v1/devices');
+  return Array.isArray(data.devices) ? data.devices : [];
+}
+
+export async function revokeDevice(clientId: string): Promise<void> {
+  await request(`/api/v1/devices/${encodeURIComponent(clientId)}`, { method: 'DELETE' });
+}
+
+export async function fetchAuditLogs(limit = 200): Promise<AuditLogItem[]> {
+  const data = await request<{ logs?: AuditLogItem[] }>(`/api/v1/admin/audit?limit=${limit}`);
+  return Array.isArray(data.logs) ? data.logs : [];
+}
+
+export async function fetchTOTPStatus(): Promise<boolean> {
+  const data = await request<{ enabled: boolean }>('/api/v1/auth/2fa/status');
+  return Boolean(data.enabled);
+}
+
+export async function setupTOTP(): Promise<{ secret: string; otpauth_uri: string }> {
+  return request('/api/v1/auth/2fa/setup', { method: 'POST' });
+}
+
+export async function enableTOTP(code: string): Promise<void> {
+  await request('/api/v1/auth/2fa/enable', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  });
+}
+
+export async function disableTOTP(password: string): Promise<void> {
+  await request('/api/v1/auth/2fa/disable', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
 }
 
 export async function logoutAdmin(): Promise<void> {
@@ -252,6 +299,34 @@ export async function purgeFile(fileId: string) {
   return request(`/api/v1/files/${encodeURIComponent(fileId)}/purge`, { method: 'DELETE' });
 }
 
+export async function emptyTrash(): Promise<{ purged: number }> {
+  return request<{ purged: number }>('/api/v1/files/trash', { method: 'DELETE' });
+}
+
+export async function copyFile(fileId: string, destFolder: string) {
+  return request('/api/v1/files/copy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ file_id: fileId, dest_folder: destFolder }),
+  });
+}
+
+export async function moveFolder(folderPath: string, destFolder: string) {
+  return request('/api/v1/folders/move', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folder_path: folderPath, dest_folder: destFolder }),
+  });
+}
+
+export async function copyFolder(folderPath: string, destFolder: string) {
+  return request('/api/v1/folders/copy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folder_path: folderPath, dest_folder: destFolder }),
+  });
+}
+
 export async function fetchDocxPreview(fileId: string): Promise<string> {
   const data = await request<{ text: string }>(
     `/api/v1/files/${encodeURIComponent(fileId)}/preview-docx`,
@@ -270,7 +345,7 @@ export async function fetchAuthenticatedBlobUrl(url: string): Promise<string> {
   const token = getToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const res = await fetch(url, { headers });
-  if (!res.ok) throw new ApiError(res.status, await parseErrorMessage(res));
+  if (!res.ok) throw new ApiError(res.status, (await parseErrorInfo(res)).message);
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }
@@ -284,7 +359,7 @@ export async function downloadSelectedZip(fileIds: string[]): Promise<void> {
     headers,
     body: JSON.stringify({ file_ids: fileIds }),
   });
-  if (!res.ok) throw new ApiError(res.status, await parseErrorMessage(res));
+  if (!res.ok) throw new ApiError(res.status, (await parseErrorInfo(res)).message);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -301,7 +376,7 @@ export async function fetchAuthenticatedText(url: string): Promise<string> {
   const token = getToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const res = await fetch(url, { headers });
-  if (!res.ok) throw new ApiError(res.status, await parseErrorMessage(res));
+  if (!res.ok) throw new ApiError(res.status, (await parseErrorInfo(res)).message);
   return res.text();
 }
 
@@ -317,6 +392,7 @@ export async function createShare(payload: {
   allow_upload: boolean;
   password?: string;
   expires_in_hours?: number;
+  max_downloads?: number;
 }): Promise<ShareLinkItem> {
   return request<ShareLinkItem>('/api/v1/shares', {
     method: 'POST',
