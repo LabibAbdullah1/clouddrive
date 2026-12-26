@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
+  changeOwnPassword,
+  fetchAdminUsers,
   fetchFiles,
+  fetchMe,
   fetchQuota,
   fetchShares,
   fetchTrash,
@@ -11,19 +14,23 @@ import {
 } from './lib/api';
 import type {
   FileItem,
+  ManagedUser,
   NavSection,
   ShareLinkItem,
   StorageQuota,
   ThemeMode,
   TrashItem,
+  UserProfile,
   ViewMode,
 } from './lib/types';
 import { AppShell } from './components/AppShell';
+import { ModalFrame } from './components/Modals';
 import { DrivePage } from './pages/DrivePage';
 import { LoginPage } from './pages/LoginPage';
 import { SharePortalPage } from './pages/SharePortalPage';
 import { SharesPage } from './pages/SharesPage';
 import { TrashPage } from './pages/TrashPage';
+import { UsersPage } from './pages/UsersPage';
 
 function initialTheme(): ThemeMode {
   try {
@@ -46,6 +53,18 @@ export function App() {
   const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
   const [authed, setAuthed] = useState<boolean>(() => Boolean(getToken()));
   const [section, setSection] = useState<NavSection>('drive');
+
+  const [me, setMe] = useState<UserProfile | null>(null);
+  const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState('');
+
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pwCur, setPwCur] = useState('');
+  const [pwNew, setPwNew] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState('');
+  const [pwDone, setPwDone] = useState('');
 
   const [quota, setQuota] = useState<StorageQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(false);
@@ -145,13 +164,33 @@ export function App() {
     }
   }, []);
 
+  const refreshUsers = useCallback(async () => {
+    setUsersLoading(true);
+    setUsersError('');
+    try {
+      setUsers(await fetchAdminUsers());
+    } catch (err) {
+      if (!handleAuthError(err)) {
+        setUsersError(err instanceof Error ? err.message : 'Gagal memuat daftar pengguna.');
+      }
+    } finally {
+      setUsersLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (window.__CLOUDDRIVE_SHARE__) return;
     if (!authed) return;
+    fetchMe()
+      .then((profile) => {
+        setMe(profile);
+        if (profile.role === 'superadmin') void refreshUsers();
+      })
+      .catch(handleAuthError);
     void refreshFiles();
     void refreshShares();
     void refreshTrash();
-  }, [authed, refreshFiles, refreshShares, refreshTrash]);
+  }, [authed, refreshFiles, refreshShares, refreshTrash, refreshUsers]);
 
   if (window.__CLOUDDRIVE_SHARE__) {
     return (
@@ -177,18 +216,29 @@ export function App() {
     <AppShell
       active={section}
       onNavigate={setSection}
+      me={me}
       quota={quota}
       quotaLoading={quotaLoading}
       theme={theme}
       onToggleTheme={toggleTheme}
+      onOpenPassword={() => {
+        setPwCur('');
+        setPwNew('');
+        setPwError('');
+        setPwDone('');
+        setPwOpen(true);
+      }}
       trashCount={trash.length}
       onLogout={async () => {
         await logoutAdmin();
         setAuthed(false);
+        setMe(null);
+        setUsers([]);
         setFiles([]);
         setShares([]);
         setTrash([]);
         setQuota(null);
+        setSection('drive');
       }}
     >
       {section === 'drive' && (
@@ -221,6 +271,77 @@ export function App() {
             await Promise.all([refreshTrash(), refreshFiles()]);
           }}
         />
+      )}
+      {section === 'users' && me?.role === 'superadmin' && (
+        <UsersPage
+          me={me}
+          users={users}
+          loading={usersLoading}
+          error={usersError}
+          onRefresh={refreshUsers}
+        />
+      )}
+      {pwOpen && (
+        <ModalFrame title="Ganti password" onClose={() => setPwOpen(false)}>
+          <form
+            className="flex flex-col gap-3.5"
+            onSubmit={async (ev) => {
+              ev.preventDefault();
+              setPwBusy(true);
+              setPwError('');
+              setPwDone('');
+              try {
+                await changeOwnPassword(pwCur, pwNew);
+                setPwDone('Password berhasil diperbarui. Perangkat lain telah dikeluarkan.');
+                setPwCur('');
+                setPwNew('');
+              } catch (err) {
+                setPwError(err instanceof Error ? err.message : 'Gagal mengganti password.');
+              } finally {
+                setPwBusy(false);
+              }
+            }}
+          >
+            <div>
+              <label htmlFor="self-pw-cur" className="mb-1.5 block text-sm font-medium">
+                Password saat ini
+              </label>
+              <input
+                id="self-pw-cur"
+                type="password"
+                className="input"
+                value={pwCur}
+                onChange={(ev) => setPwCur(ev.target.value)}
+                required
+                autoFocus
+              />
+            </div>
+            <div>
+              <label htmlFor="self-pw-new" className="mb-1.5 block text-sm font-medium">
+                Password baru (minimal 8 karakter)
+              </label>
+              <input
+                id="self-pw-new"
+                type="password"
+                className="input"
+                value={pwNew}
+                onChange={(ev) => setPwNew(ev.target.value)}
+                required
+                minLength={8}
+              />
+            </div>
+            {pwError && <p className="m-0 text-xs text-[var(--danger)]">{pwError}</p>}
+            {pwDone && <p className="m-0 text-xs font-medium text-[var(--ok)]">{pwDone}</p>}
+            <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button type="button" className="btn" onClick={() => setPwOpen(false)} disabled={pwBusy}>
+                Tutup
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={pwBusy}>
+                {pwBusy ? 'Menyimpan...' : 'Simpan password'}
+              </button>
+            </div>
+          </form>
+        </ModalFrame>
       )}
     </AppShell>
   );

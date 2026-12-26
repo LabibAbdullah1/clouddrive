@@ -25,7 +25,33 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-func (s *Server) handleStorageQuota(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleStorageQuota(w http.ResponseWriter, r *http.Request) {
+	u, _ := userFromContext(r.Context())
+	if u.Role != "superadmin" || u.QuotaBytes > 0 {
+		_, used, err := s.db.GetPrefixUsageBytes(r.Context(), u.RootPrefix)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to inspect quota usage", true)
+			return
+		}
+		var total uint64
+		if u.QuotaBytes > 0 {
+			total = uint64(u.QuotaBytes)
+		}
+		var usedU uint64
+		if used > 0 {
+			usedU = uint64(used)
+		}
+		var free uint64
+		if total > usedU {
+			free = total - usedU
+		}
+		writeJSON(w, http.StatusOK, map[string]uint64{
+			"total_bytes": total,
+			"used_bytes":  usedU,
+			"free_bytes":  free,
+		})
+		return
+	}
 	total, used, free, err := storage.DiskUsage(s.store.RootDir())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to inspect disk quota", true)
@@ -64,22 +90,32 @@ type createFileRequest struct {
 
 func (s *Server) handleCreateFile(w http.ResponseWriter, r *http.Request) {
 	dev, _ := deviceFromContext(r.Context())
+	u, _ := userFromContext(r.Context())
 	var req createFileRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 5<<20)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", false)
 		return
 	}
-	cleanPath, err := pathsanitize.Sanitize(req.RelPath)
+	rawClean, err := pathsanitize.Sanitize(req.RelPath)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_PATH", err.Error(), false)
 		return
 	}
-	if isSystemSecretPath(cleanPath) {
+	if isSystemSecretPath(rawClean) {
 		writeError(w, http.StatusForbidden, "FORBIDDEN", "nama file sistem CloudDrive tidak diizinkan", false)
+		return
+	}
+	cleanPath, ok := scopePath(u, rawClean)
+	if !ok {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "path tidak diizinkan dalam ruang Anda", false)
 		return
 	}
 	if _, err := s.db.GetActiveFileByPath(r.Context(), cleanPath); err == nil {
 		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "file sudah ada", false)
+		return
+	}
+	if err := s.checkUserQuota(r.Context(), u, int64(len(req.Content))); err != nil {
+		writeError(w, http.StatusInsufficientStorage, "QUOTA_EXCEEDED", err.Error(), false)
 		return
 	}
 
@@ -95,7 +131,7 @@ func (s *Server) handleCreateFile(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"file_id":    res.File.FileID,
-		"rel_path":   res.File.RelPath,
+		"rel_path":   stripScope(u, res.File.RelPath),
 		"size_bytes": res.File.SizeBytes,
 		"version":    res.File.Version,
 	})
@@ -108,9 +144,10 @@ type saveContentRequest struct {
 
 func (s *Server) handleSaveFileContent(w http.ResponseWriter, r *http.Request) {
 	dev, _ := deviceFromContext(r.Context())
+	u, _ := userFromContext(r.Context())
 	fileID := r.PathValue("file_id")
 	meta, err := s.db.GetFileByID(r.Context(), fileID)
-	if err != nil || meta.IsDeleted {
+	if err != nil || meta.IsDeleted || !inScope(u, meta.RelPath) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
 		return
 	}
@@ -128,6 +165,10 @@ func (s *Server) handleSaveFileContent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "VERSION_CONFLICT", fmt.Sprintf("server version is %d, client base_version is %d", meta.Version, req.BaseVersion), false)
 		return
 	}
+	if err := s.checkUserQuota(r.Context(), u, int64(len(req.Content))-meta.SizeBytes); err != nil {
+		writeError(w, http.StatusInsufficientStorage, "QUOTA_EXCEEDED", err.Error(), false)
+		return
+	}
 
 	size, hashHex, err := s.store.WriteBlobStream(meta.RelPath, strings.NewReader(req.Content))
 	if err != nil {
@@ -141,7 +182,7 @@ func (s *Server) handleSaveFileContent(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"file_id":    res.File.FileID,
-		"rel_path":   res.File.RelPath,
+		"rel_path":   stripScope(u, res.File.RelPath),
 		"size_bytes": res.File.SizeBytes,
 		"version":    res.File.Version,
 	})
@@ -211,9 +252,10 @@ func extractDocxText(r io.ReaderAt, size int64) (string, error) {
 }
 
 func (s *Server) handlePreviewDocx(w http.ResponseWriter, r *http.Request) {
+	u, _ := userFromContext(r.Context())
 	fileID := r.PathValue("file_id")
 	meta, err := s.db.GetFileByID(r.Context(), fileID)
-	if err != nil || meta.IsDeleted {
+	if err != nil || meta.IsDeleted || !inScope(u, meta.RelPath) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
 		return
 	}
@@ -236,6 +278,7 @@ func (s *Server) handlePreviewDocx(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
+	u, _ := userFromContext(r.Context())
 	files, err := s.db.ListActiveFiles(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list files", true)
@@ -251,12 +294,12 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]fileDTO, 0, len(files))
 	for _, f := range files {
-		if isSystemSecretPath(f.RelPath) {
+		if isSystemSecretPath(f.RelPath) || !inScope(u, f.RelPath) {
 			continue
 		}
 		out = append(out, fileDTO{
 			FileID:     f.FileID,
-			RelPath:    f.RelPath,
+			RelPath:    stripScope(u, f.RelPath),
 			SizeBytes:  f.SizeBytes,
 			SHA256Hash: f.SHA256Hash,
 			Version:    f.Version,
@@ -267,6 +310,7 @@ func (s *Server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListTrash(w http.ResponseWriter, r *http.Request) {
+	u, _ := userFromContext(r.Context())
 	files, err := s.db.ListDeletedFiles(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list trash", true)
@@ -281,9 +325,12 @@ func (s *Server) handleListTrash(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]trashDTO, 0, len(files))
 	for _, f := range files {
+		if !inScope(u, f.RelPath) {
+			continue
+		}
 		out = append(out, trashDTO{
 			FileID:     f.FileID,
-			RelPath:    f.RelPath,
+			RelPath:    stripScope(u, f.RelPath),
 			SizeBytes:  f.SizeBytes,
 			DeletedAt:  f.DeletedAt,
 			PurgeAfter: f.PurgeAfter,
@@ -293,7 +340,13 @@ func (s *Server) handleListTrash(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePurge(w http.ResponseWriter, r *http.Request) {
+	u, _ := userFromContext(r.Context())
 	fileID := r.PathValue("file_id")
+	meta, err := s.db.GetFileByID(r.Context(), fileID)
+	if err != nil || !inScope(u, meta.RelPath) {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
+		return
+	}
 	rec, err := s.db.PurgeFileTx(r.Context(), fileID)
 	if errors.Is(err, db.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
@@ -314,6 +367,7 @@ func (s *Server) handlePurge(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 	dev, _ := deviceFromContext(r.Context())
+	u, _ := userFromContext(r.Context())
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid multipart upload", false)
 		return
@@ -326,17 +380,36 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 
 	dirPrefix := strings.Trim(strings.TrimSpace(r.FormValue("path")), `/\`)
+	if dirPrefix == "" {
+		dirPrefix = strings.Trim(strings.TrimSpace(r.FormValue("folder")), `/\`)
+	}
 	rawRel := header.Filename
 	if dirPrefix != "" {
 		rawRel = dirPrefix + "/" + header.Filename
 	}
-	cleanPath, err := pathsanitize.Sanitize(rawRel)
+	rawClean, err := pathsanitize.Sanitize(rawRel)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_PATH", err.Error(), false)
 		return
 	}
-	if isSystemSecretPath(cleanPath) {
+	if isSystemSecretPath(rawClean) {
 		writeError(w, http.StatusForbidden, "FORBIDDEN", "file sistem atau kredensial tidak diizinkan", false)
+		return
+	}
+	cleanPath, ok := scopePath(u, rawClean)
+	if !ok {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "path tidak diizinkan dalam ruang Anda", false)
+		return
+	}
+
+	var existingSize int64
+	var baseVer int64
+	if existing, err := s.db.GetActiveFileByPath(r.Context(), cleanPath); err == nil {
+		baseVer = existing.Version
+		existingSize = existing.SizeBytes
+	}
+	if err := s.checkUserQuota(r.Context(), u, header.Size-existingSize); err != nil {
+		writeError(w, http.StatusInsufficientStorage, "QUOTA_EXCEEDED", err.Error(), false)
 		return
 	}
 
@@ -346,10 +419,6 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var baseVer int64
-	if existing, err := s.db.GetActiveFileByPath(r.Context(), cleanPath); err == nil {
-		baseVer = existing.Version
-	}
 	res, err := s.db.UpsertFileTx(r.Context(), cleanPath, size, hashHex, baseVer, dev.ClientID)
 	if errors.Is(err, db.ErrCaseCollision) {
 		writeError(w, http.StatusConflict, "CASE_COLLISION", err.Error(), false)
@@ -361,7 +430,7 @@ func (s *Server) handleWebUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"file_id":     res.File.FileID,
-		"rel_path":    res.File.RelPath,
+		"rel_path":    stripScope(u, res.File.RelPath),
 		"size_bytes":  res.File.SizeBytes,
 		"version":     res.File.Version,
 		"sha256_hash": res.File.SHA256Hash,
@@ -427,6 +496,7 @@ func (s *Server) shareQuery(token string, expUnix int64) string {
 
 func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 	dev, _ := deviceFromContext(r.Context())
+	u, _ := userFromContext(r.Context())
 	var req createShareRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", false)
@@ -447,16 +517,21 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "INVALID_PATH", err.Error(), false)
 			return
 		}
-		folderPath = clean
+		scoped, ok := scopePath(u, clean)
+		if !ok {
+			writeError(w, http.StatusForbidden, "FORBIDDEN", "folder tidak diizinkan dalam ruang Anda", false)
+			return
+		}
+		folderPath = scoped
 		displayPath = clean
 	} else {
 		f, err := s.db.GetFileByID(r.Context(), req.FileID)
-		if err != nil || f.IsDeleted {
+		if err != nil || f.IsDeleted || !inScope(u, f.RelPath) {
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
 			return
 		}
 		fileID = f.FileID
-		displayPath = f.RelPath
+		displayPath = stripScope(u, f.RelPath)
 	}
 
 	rawBytes := make([]byte, 24)

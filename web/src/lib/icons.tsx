@@ -237,3 +237,25 @@ export function IconRefresh(props: IconProps) {
     </IconBase>
   );
 }
+
+export function IconUsers(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <circle cx="9" cy="8.5" r="3.2" />
+      <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+      <circle cx="16.5" cy="9.5" r="2.4" />
+      <path d="M16 14.5a4.5 4.5 0 0 1 4.5 4.5" />
+    </IconBase>
+  );
+}
+
+export function IconKey(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <circle cx="8" cy="12" r="3.5" />
+      <path d="M11.5 12H20.5" />
+      <path d="M17.5 12v3" />
+      <path d="M20 12v2.2" />
+    </IconBase>
+  );
+}

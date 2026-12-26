@@ -30,14 +30,15 @@ const OriginWebDAV = "webdav"
 type Handler struct {
 	db      *db.Store
 	blobs   string
-	wd      *xwebdav.Handler
+	trash   string
 	mu      sync.Mutex
 	failed  map[string][]time.Time
 	retDays int
+	locks   xwebdav.LockSystem
 }
 
-// NewHandler creates a WebDAV handler backed by <dataDir>/blobs with metadata
-// hooks that keep files and change_log synchronized with REST sync clients.
+// NewHandler creates a WebDAV handler backed by <dataDir>/blobs with per-user
+// isolation, quota enforcement, and metadata hooks synchronized with REST sync.
 func NewHandler(store *db.Store, dataDir string, trashRetentionDays int) *Handler {
 	if trashRetentionDays <= 0 {
 		trashRetentionDays = 30
@@ -47,24 +48,36 @@ func NewHandler(store *db.Store, dataDir string, trashRetentionDays int) *Handle
 	_ = os.MkdirAll(blobsDir, 0o755)
 	_ = os.MkdirAll(trashDir, 0o755)
 
-	sfs := &syncedFS{
-		inner:   xwebdav.Dir(blobsDir),
+	return &Handler{
+		db:      store,
 		blobs:   blobsDir,
 		trash:   trashDir,
-		db:      store,
-		retDays: trashRetentionDays,
-	}
-
-	return &Handler{
-		db:    store,
-		blobs: blobsDir,
-		wd: &xwebdav.Handler{
-			Prefix:     "/webdav",
-			FileSystem: sfs,
-			LockSystem: xwebdav.NewMemLS(),
-		},
 		failed:  make(map[string][]time.Time),
 		retDays: trashRetentionDays,
+		locks:   xwebdav.NewMemLS(),
+	}
+}
+
+func (h *Handler) handlerForUser(u db.User) *xwebdav.Handler {
+	rootDir := h.blobs
+	if u.RootPrefix != "" {
+		rootDir = filepath.Join(h.blobs, filepath.FromSlash(u.RootPrefix))
+		_ = os.MkdirAll(rootDir, 0o755)
+	}
+	sfs := &syncedFS{
+		inner:      xwebdav.Dir(rootDir),
+		blobs:      rootDir,
+		trash:      h.trash,
+		db:         h.db,
+		retDays:    h.retDays,
+		prefix:     u.RootPrefix,
+		hideUsers:  u.RootPrefix == "",
+		quotaBytes: u.QuotaBytes,
+	}
+	return &xwebdav.Handler{
+		Prefix:     "/webdav",
+		FileSystem: sfs,
+		LockSystem: h.locks,
 	}
 }
 
@@ -94,18 +107,36 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	wd := h.handlerForUser(u)
+
 	// Intercept PROPFIND requests asking for RFC 4331 quota bytes so Windows
-	// Explorer / rclone display real server disk capacity instead of 1 PB.
+	// Explorer / rclone display the user's private quota (or host disk for
+	// unlimited superadmin) instead of leaking the hosting disk to regular users.
 	if r.Method == "PROPFIND" {
 		reqBody, _ := io.ReadAll(http.MaxBytesReader(w, r.Body, 64*1024))
 		r.Body = io.NopCloser(bytes.NewReader(reqBody))
 		wantsQuota := bytes.Contains(reqBody, []byte("quota-available-bytes")) || bytes.Contains(reqBody, []byte("quota-used-bytes"))
 		if wantsQuota {
 			rec := httptest.NewRecorder()
-			h.wd.ServeHTTP(rec, r)
+			wd.ServeHTTP(rec, r)
 			body := rec.Body.Bytes()
 			if rec.Code == http.StatusMultiStatus {
-				if _, used, free, err := storage.DiskUsage(h.blobs); err == nil {
+				if u.Role != "superadmin" || u.QuotaBytes > 0 {
+					_, used, qErr := h.db.GetPrefixUsageBytes(r.Context(), u.RootPrefix)
+					if qErr == nil {
+						var totalU, usedU, freeU uint64
+						if u.QuotaBytes > 0 {
+							totalU = uint64(u.QuotaBytes)
+						}
+						if used > 0 {
+							usedU = uint64(used)
+						}
+						if totalU > usedU {
+							freeU = totalU - usedU
+						}
+						body = injectQuotaXML(body, freeU, usedU)
+					}
+				} else if _, used, free, err := storage.DiskUsage(h.blobs); err == nil {
 					body = injectQuotaXML(body, free, used)
 				}
 			}
@@ -136,7 +167,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.wd.ServeHTTP(w, r)
+	wd.ServeHTTP(w, r)
 }
 
 func injectQuotaXML(body []byte, freeBytes, usedBytes uint64) []byte {
@@ -181,11 +212,29 @@ func (h *Handler) recordFailure(ip string) {
 }
 
 type syncedFS struct {
-	inner   xwebdav.FileSystem
-	blobs   string
-	trash   string
-	db      *db.Store
-	retDays int
+	inner      xwebdav.FileSystem
+	blobs      string
+	trash      string
+	db         *db.Store
+	retDays    int
+	prefix     string
+	hideUsers  bool
+	quotaBytes int64
+}
+
+func (s *syncedFS) dbPath(localRel string) string {
+	if s.prefix == "" {
+		return localRel
+	}
+	return s.prefix + "/" + localRel
+}
+
+func (s *syncedFS) isBlockedAdminPath(localRel string) bool {
+	if !s.hideUsers {
+		return false
+	}
+	lower := strings.ToLower(localRel)
+	return lower == "users" || strings.HasPrefix(lower, "users/")
 }
 
 func (s *syncedFS) sanitize(name string) (string, string, error) {
@@ -197,7 +246,29 @@ func (s *syncedFS) sanitize(name string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
+	if s.isBlockedAdminPath(clean) {
+		return "", "", os.ErrNotExist
+	}
 	return "/" + clean, clean, nil
+}
+
+type filteredRootDir struct {
+	xwebdav.File
+}
+
+func (fd *filteredRootDir) Readdir(count int) ([]os.FileInfo, error) {
+	infos, err := fd.File.Readdir(count)
+	if err != nil && len(infos) == 0 {
+		return nil, err
+	}
+	out := make([]os.FileInfo, 0, len(infos))
+	for _, info := range infos {
+		if strings.EqualFold(info.Name(), "users") && info.IsDir() {
+			continue
+		}
+		out = append(out, info)
+	}
+	return out, err
 }
 
 func (s *syncedFS) Mkdir(ctx context.Context, name string, perm os.FileMode) error {
@@ -211,7 +282,7 @@ func (s *syncedFS) Mkdir(ctx context.Context, name string, perm os.FileMode) err
 func (s *syncedFS) Stat(ctx context.Context, name string) (os.FileInfo, error) {
 	wdPath, _, err := s.sanitize(name)
 	if err != nil {
-		return nil, os.ErrPermission
+		return nil, err
 	}
 	return s.inner.Stat(ctx, wdPath)
 }
@@ -219,7 +290,7 @@ func (s *syncedFS) Stat(ctx context.Context, name string) (os.FileInfo, error) {
 func (s *syncedFS) OpenFile(ctx context.Context, name string, flag int, perm os.FileMode) (xwebdav.File, error) {
 	wdPath, rel, err := s.sanitize(name)
 	if err != nil {
-		return nil, os.ErrPermission
+		return nil, err
 	}
 	f, err := s.inner.OpenFile(ctx, wdPath, flag, perm)
 	if err != nil {
@@ -227,28 +298,32 @@ func (s *syncedFS) OpenFile(ctx context.Context, name string, flag int, perm os.
 	}
 	isWrite := flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND) != 0
 	if !isWrite || rel == "" {
+		if s.hideUsers && rel == "" {
+			return &filteredRootDir{File: f}, nil
+		}
 		return f, nil
 	}
 	return &syncedFile{
-		File:    f,
-		ctx:     ctx,
-		blobs:   s.blobs,
-		relPath: rel,
-		db:      s.db,
+		File:       f,
+		ctx:        ctx,
+		blobs:      s.blobs,
+		localRel:   rel,
+		relPath:    s.dbPath(rel),
+		prefix:     s.prefix,
+		quotaBytes: s.quotaBytes,
+		db:         s.db,
 	}, nil
 }
 
 func (s *syncedFS) RemoveAll(ctx context.Context, name string) error {
 	wdPath, rel, err := s.sanitize(name)
-	if err != nil {
+	if err != nil || rel == "" {
 		return os.ErrPermission
 	}
-	if rel == "" {
-		return os.ErrPermission
-	}
+	fullDB := s.dbPath(rel)
 	// Soft-delete metadata AND move the physical blob out of blobs/ into .trash/
 	// so it disappears cleanly from WebDAV/Explorer while remaining recoverable.
-	if rec, err := s.db.GetActiveFileByPath(ctx, rel); err == nil {
+	if rec, err := s.db.GetActiveFileByPath(ctx, fullDB); err == nil {
 		if _, err := s.db.SoftDeleteFileTx(ctx, rec.FileID, rec.Version, s.retDays, OriginWebDAV); err != nil {
 			return err
 		}
@@ -277,21 +352,24 @@ func (s *syncedFS) Rename(ctx context.Context, oldName, newName string) error {
 		return err
 	}
 
+	oldDB := s.dbPath(oldRel)
+	newDB := s.dbPath(newRel)
+
 	// Support editor atomic saves (write temp -> MOVE temp -> target):
 	// if destination already exists in metadata, upsert the new content hash
 	// and soft-delete the temp source record instead of failing with HTTP 500.
 	bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	oldRec, oldErr := s.db.GetActiveFileByPath(bgCtx, oldRel)
-	newRec, newErr := s.db.GetActiveFileByPath(bgCtx, newRel)
+	oldRec, oldErr := s.db.GetActiveFileByPath(bgCtx, oldDB)
+	newRec, newErr := s.db.GetActiveFileByPath(bgCtx, newDB)
 
-	if newErr == nil && oldRel != newRel {
+	if newErr == nil && oldDB != newDB {
 		size, hashHex, hErr := hashBlobFile(filepath.Join(s.blobs, filepath.FromSlash(newRel)))
 		if hErr != nil {
 			return hErr
 		}
-		if _, err := s.db.UpsertFileTx(bgCtx, newRel, size, hashHex, newRec.Version, OriginWebDAV); err != nil {
+		if _, err := s.db.UpsertFileTx(bgCtx, newDB, size, hashHex, newRec.Version, OriginWebDAV); err != nil {
 			return err
 		}
 		if oldErr == nil {
@@ -301,7 +379,7 @@ func (s *syncedFS) Rename(ctx context.Context, oldName, newName string) error {
 	}
 
 	if oldErr == nil {
-		if _, err := s.db.RenameFileTx(bgCtx, oldRec.FileID, newRel, oldRec.Version, OriginWebDAV); err != nil {
+		if _, err := s.db.RenameFileTx(bgCtx, oldRec.FileID, newDB, oldRec.Version, OriginWebDAV); err != nil {
 			_ = s.inner.Rename(ctx, newWD, oldWD) // rollback disk move
 			return err
 		}
@@ -325,11 +403,14 @@ func hashBlobFile(fullPath string) (int64, string, error) {
 
 type syncedFile struct {
 	xwebdav.File
-	ctx     context.Context
-	blobs   string
-	relPath string
-	db      *db.Store
-	wrote   bool
+	ctx        context.Context
+	blobs      string
+	localRel   string
+	relPath    string
+	prefix     string
+	quotaBytes int64
+	db         *db.Store
+	wrote      bool
 }
 
 func (sf *syncedFile) Write(p []byte) (int, error) {
@@ -346,7 +427,7 @@ func (sf *syncedFile) Close() error {
 		return closeErr
 	}
 
-	fullPath := filepath.Join(sf.blobs, filepath.FromSlash(sf.relPath))
+	fullPath := filepath.Join(sf.blobs, filepath.FromSlash(sf.localRel))
 	size, hashHex, err := hashBlobFile(fullPath)
 	if os.IsNotExist(err) {
 		return nil
@@ -359,6 +440,19 @@ func (sf *syncedFile) Close() error {
 	// do not abort the metadata commit.
 	bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+
+	var existingSize int64
+	if existing, err := sf.db.GetActiveFileByPath(bgCtx, sf.relPath); err == nil {
+		existingSize = existing.SizeBytes
+	}
+	if sf.quotaBytes > 0 {
+		if _, used, qErr := sf.db.GetPrefixUsageBytes(bgCtx, sf.prefix); qErr == nil {
+			if used-existingSize+size > sf.quotaBytes {
+				_ = os.Remove(fullPath)
+				return errors.New("kuota penyimpanan user telah penuh")
+			}
+		}
+	}
 
 	for attempt := 0; attempt < 2; attempt++ {
 		var baseVer int64

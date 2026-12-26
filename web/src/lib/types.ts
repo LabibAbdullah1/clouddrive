@@ -1,6 +1,20 @@
 export type ThemeMode = 'light' | 'dark';
 export type ViewMode = 'list' | 'grid';
-export type NavSection = 'drive' | 'shares' | 'trash';
+export type NavSection = 'drive' | 'shares' | 'trash' | 'users';
+
+export interface UserProfile {
+  user_id: string;
+  username: string;
+  role: 'superadmin' | 'user';
+  root_prefix: string;
+  quota_bytes: number;
+}
+
+export interface ManagedUser extends UserProfile {
+  file_count: number;
+  used_bytes: number;
+  created_at: string;
+}
 
 export interface FileItem {
   file_id: string;

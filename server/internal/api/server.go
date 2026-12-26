@@ -97,7 +97,15 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.requireAuth(s.handleLogout))
+	s.mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleAuthMe))
+	s.mux.HandleFunc("POST /api/v1/auth/change-password", s.requireAuth(s.handleChangeOwnPassword))
 	s.mux.HandleFunc("DELETE /api/v1/devices/{client_id}", s.requireAuth(s.handleRevokeDevice))
+
+	s.mux.HandleFunc("GET /api/v1/admin/users", s.requireSuperAdmin(s.handleAdminListUsers))
+	s.mux.HandleFunc("POST /api/v1/admin/users", s.requireSuperAdmin(s.handleAdminCreateUser))
+	s.mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/quota", s.requireSuperAdmin(s.handleAdminUpdateUserQuota))
+	s.mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/password", s.requireSuperAdmin(s.handleAdminResetUserPassword))
+	s.mux.HandleFunc("DELETE /api/v1/admin/users/{user_id}", s.requireSuperAdmin(s.handleAdminDeleteUser))
 
 	s.mux.HandleFunc("GET /api/v1/sync/manifest", s.requireAuth(s.handleManifest))
 
@@ -251,6 +259,7 @@ func (s *Server) handleRevokeDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
+	u, _ := userFromContext(r.Context())
 	cursor, _ := strconv.ParseInt(r.URL.Query().Get("cursor"), 10, 64)
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if cursor < 0 {
@@ -261,24 +270,47 @@ func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to read manifest", true)
 		return
 	}
+	filtered := make([]contract.ManifestEvent, 0, len(resp.Events))
+	for _, ev := range resp.Events {
+		if !inScope(u, ev.RelPath) {
+			continue
+		}
+		ev.RelPath = stripScope(u, ev.RelPath)
+		filtered = append(filtered, ev)
+	}
+	resp.Events = filtered
 	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleUploadInit(w http.ResponseWriter, r *http.Request) {
 	dev, _ := deviceFromContext(r.Context())
+	u, _ := userFromContext(r.Context())
 	var req contract.UploadInitRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", false)
 		return
 	}
 
-	cleanPath, err := pathsanitize.Sanitize(req.RelPath)
+	rawClean, err := pathsanitize.Sanitize(req.RelPath)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_PATH", err.Error(), false)
 		return
 	}
+	cleanPath, ok := scopePath(u, rawClean)
+	if !ok {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "path tidak diizinkan dalam ruang Anda", false)
+		return
+	}
 	if req.ExpectedSize < 0 || req.ExpectedSize > s.cfg.MaxFileBytes {
 		writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "file size exceeds server limit", false)
+		return
+	}
+	var existingSize int64
+	if existing, err := s.db.GetActiveFileByPath(r.Context(), cleanPath); err == nil {
+		existingSize = existing.SizeBytes
+	}
+	if err := s.checkUserQuota(r.Context(), u, req.ExpectedSize-existingSize); err != nil {
+		writeError(w, http.StatusInsufficientStorage, "QUOTA_EXCEEDED", err.Error(), false)
 		return
 	}
 
@@ -503,13 +535,14 @@ func (s *Server) handleUploadAbort(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
+	u, _ := userFromContext(r.Context())
 	fileID := strings.TrimSpace(r.URL.Query().Get("file_id"))
 	if fileID == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "file_id is required", false)
 		return
 	}
 	meta, err := s.db.GetFileByID(r.Context(), fileID)
-	if err != nil || meta.IsDeleted {
+	if err != nil || meta.IsDeleted || !inScope(u, meta.RelPath) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
 		return
 	}
@@ -534,18 +567,24 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRename(w http.ResponseWriter, r *http.Request) {
 	dev, _ := deviceFromContext(r.Context())
+	u, _ := userFromContext(r.Context())
 	var req contract.RenameRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", false)
 		return
 	}
-	newPath, err := pathsanitize.Sanitize(req.NewRelPath)
+	rawNew, err := pathsanitize.Sanitize(req.NewRelPath)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_PATH", err.Error(), false)
 		return
 	}
+	newPath, ok := scopePath(u, rawNew)
+	if !ok {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "path tidak diizinkan dalam ruang Anda", false)
+		return
+	}
 	existing, err := s.db.GetFileByID(r.Context(), req.FileID)
-	if err != nil || existing.IsDeleted {
+	if err != nil || existing.IsDeleted || !inScope(u, existing.RelPath) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
 		return
 	}
@@ -569,7 +608,7 @@ func (s *Server) handleRename(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"file_id":  res.File.FileID,
-		"rel_path": res.File.RelPath,
+		"rel_path": stripScope(u, res.File.RelPath),
 		"version":  res.File.Version,
 		"seq":      res.Seq,
 	})
@@ -577,8 +616,15 @@ func (s *Server) handleRename(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	dev, _ := deviceFromContext(r.Context())
+	u, _ := userFromContext(r.Context())
 	fileID := r.PathValue("file_id")
 	baseVersion, _ := strconv.ParseInt(r.URL.Query().Get("base_version"), 10, 64)
+
+	meta, err := s.db.GetFileByID(r.Context(), fileID)
+	if err != nil || meta.IsDeleted || !inScope(u, meta.RelPath) {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "file not found", false)
+		return
+	}
 
 	res, err := s.db.SoftDeleteFileTx(r.Context(), fileID, baseVersion, s.cfg.TrashRetentionDays, dev.ClientID)
 	if errors.Is(err, db.ErrNotFound) {
@@ -604,7 +650,18 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	dev, _ := deviceFromContext(r.Context())
+	u, _ := userFromContext(r.Context())
 	fileID := r.PathValue("file_id")
+
+	meta, err := s.db.GetFileByID(r.Context(), fileID)
+	if err != nil || !meta.IsDeleted || !inScope(u, meta.RelPath) {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "deleted file not found", false)
+		return
+	}
+	if err := s.checkUserQuota(r.Context(), u, meta.SizeBytes); err != nil {
+		writeError(w, http.StatusInsufficientStorage, "QUOTA_EXCEEDED", err.Error(), false)
+		return
+	}
 
 	res, err := s.db.RestoreFileTx(r.Context(), fileID, dev.ClientID)
 	if errors.Is(err, db.ErrNotFound) {
@@ -622,7 +679,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	_ = s.store.RestoreFromTrash(res.File.FileID, res.File.RelPath)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"file_id":  res.File.FileID,
-		"rel_path": res.File.RelPath,
+		"rel_path": stripScope(u, res.File.RelPath),
 		"version":  res.File.Version,
 		"seq":      res.Seq,
 	})

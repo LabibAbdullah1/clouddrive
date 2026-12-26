@@ -1,0 +1,196 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"clouddrive/server/internal/db"
+	"clouddrive/server/internal/storage"
+	"golang.org/x/crypto/bcrypt"
+)
+
+func newMultiUserTestServer(t *testing.T) (*Server, *db.Store, string) {
+	t.Helper()
+	dir := t.TempDir()
+	store, err := db.Open(filepath.Join(dir, "clouddrive.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	blobs := storage.NewLocalStore(filepath.Join(dir, "blobs"))
+	if err := blobs.EnsureDirs(); err != nil {
+		t.Fatalf("EnsureDirs: %v", err)
+	}
+	hash, _ := bcrypt.GenerateFromPassword([]byte("adminpass123"), 4)
+	if _, err := store.CreateUser(context.Background(), "admin", string(hash)); err != nil {
+		t.Fatalf("create admin: %v", err)
+	}
+	srv := NewServer(store, blobs, DefaultConfig())
+	token := doLogin(t, srv, "admin", "adminpass123", "admin-pc")
+	return srv, store, token
+}
+
+func doLogin(t *testing.T, srv *Server, username, password, clientID string) string {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{
+		"username":  username,
+		"password":  password,
+		"client_id": clientID,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login %s failed: %d %s", username, rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		AccessToken string `json:"access_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+	return resp.AccessToken
+}
+
+func authedReq(method, path, token string, payload any) *http.Request {
+	var body []byte
+	if payload != nil {
+		body, _ = json.Marshal(payload)
+	}
+	req := httptest.NewRequest(method, path, bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return req
+}
+
+func TestMultiUserStrictIsolationAndQuota(t *testing.T) {
+	srv, _, adminTok := newMultiUserTestServer(t)
+
+	// Admin creates a personal file.
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPost, "/api/v1/files/create", adminTok, map[string]string{
+		"rel_path": "rahasia-admin.txt",
+		"content":  "milik admin",
+	}))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("admin create file: %d %s", rec.Code, rec.Body.String())
+	}
+	var adminFile struct {
+		FileID string `json:"file_id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &adminFile)
+
+	// Admin creates user "budi" with a 100-byte quota.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPost, "/api/v1/admin/users", adminTok, map[string]any{
+		"username":    "budi",
+		"password":    "budipass123",
+		"role":        "user",
+		"quota_bytes": 100,
+	}))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create budi: %d %s", rec.Code, rec.Body.String())
+	}
+	var budi struct {
+		UserID string `json:"user_id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &budi)
+
+	// Budi logs in and must be blocked from admin endpoints.
+	budiTok := doLogin(t, srv, "budi", "budipass123", "budi-laptop")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodGet, "/api/v1/admin/users", budiTok, nil))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("budi GET /admin/users = %d, want 403", rec.Code)
+	}
+
+	// Budi's quota endpoint returns his 100-byte quota, never the host disk size.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodGet, "/api/v1/storage/quota", budiTok, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("budi quota = %d %s", rec.Code, rec.Body.String())
+	}
+	var q struct {
+		TotalBytes uint64 `json:"total_bytes"`
+		UsedBytes  uint64 `json:"used_bytes"`
+		FreeBytes  uint64 `json:"free_bytes"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &q)
+	if q.TotalBytes != 100 || q.FreeBytes != 100 {
+		t.Fatalf("budi quota mismatch: %+v", q)
+	}
+
+	// Budi cannot see or download admin's file.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodGet, "/api/v1/files/download?file_id="+adminFile.FileID, budiTok, nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("budi download admin file = %d, want 404", rec.Code)
+	}
+
+	// Budi creates a 40-byte file (allowed).
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPost, "/api/v1/files/create", budiTok, map[string]string{
+		"rel_path": "catatan.txt",
+		"content":  "0123456789012345678901234567890123456789",
+	}))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("budi create within quota = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Budi tries to exceed 100-byte quota (must return 507).
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPost, "/api/v1/files/create", budiTok, map[string]string{
+		"rel_path": "besar.txt",
+		"content":  "0123456789012345678901234567890123456789012345678901234567890123456789",
+	}))
+	if rec.Code != http.StatusInsufficientStorage {
+		t.Fatalf("budi exceed quota = %d, want 507", rec.Code)
+	}
+
+	// Strict isolation: admin's file listing must NOT include budi's users/budi/catatan.txt.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodGet, "/api/v1/files", adminTok, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin list files = %d", rec.Code)
+	}
+	if bytes.Contains(rec.Body.Bytes(), []byte("users/budi")) || bytes.Contains(rec.Body.Bytes(), []byte("catatan.txt")) {
+		t.Fatalf("strict isolation violated: admin saw budi's files: %s", rec.Body.String())
+	}
+
+	// Admin increases budi's quota to 500 bytes, now besar.txt succeeds.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPatch, "/api/v1/admin/users/"+budi.UserID+"/quota", adminTok, map[string]int64{
+		"quota_bytes": 500,
+	}))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("update budi quota = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPost, "/api/v1/files/create", budiTok, map[string]string{
+		"rel_path": "besar.txt",
+		"content":  "0123456789012345678901234567890123456789012345678901234567890123456789",
+	}))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("budi create after quota bump = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Admin resets budi's password -> old token must be revoked (401).
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPatch, "/api/v1/admin/users/"+budi.UserID+"/password", adminTok, map[string]string{
+		"password": "newbudipass999",
+	}))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("reset budi password = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodGet, "/api/v1/files", budiTok, nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked token after password reset = %d, want 401", rec.Code)
+	}
+	_ = doLogin(t, srv, "budi", "newbudipass999", "budi-laptop-2")
+}

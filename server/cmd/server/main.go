@@ -37,6 +37,8 @@ func main() {
 		runServe(os.Args[2:])
 	case "init-user":
 		runInitUser(os.Args[2:])
+	case "reset-password":
+		runResetPassword(os.Args[2:])
 	case "reindex":
 		runReindex(os.Args[2:])
 	default:
@@ -177,7 +179,56 @@ func runInitUser(args []string) {
 		slog.Error("failed to create user", "err", err)
 		os.Exit(1)
 	}
-	slog.Info("user created", "user_id", u.UserID, "username", u.Username)
+	slog.Info("user created", "user_id", u.UserID, "username", u.Username, "role", u.Role)
+}
+
+func runResetPassword(args []string) {
+	fs := flag.NewFlagSet("reset-password", flag.ExitOnError)
+	dataDir := fs.String("data-dir", envOr("CLOUDDRIVE_DATA_DIR", "./clouddrive_data"), "storage root directory")
+	dbPath := fs.String("db", envOr("CLOUDDRIVE_DB_PATH", ""), "SQLite database path")
+	username := fs.String("username", "", "username")
+	password := fs.String("password", "", "new password")
+	keepDevices := fs.Bool("keep-devices", false, "keep existing device tokens active")
+	_ = fs.Parse(args)
+
+	if *username == "" || *password == "" {
+		slog.Error("username and password are required")
+		os.Exit(2)
+	}
+	if len(*password) < 8 {
+		slog.Error("password must be at least 8 characters")
+		os.Exit(2)
+	}
+	if *dbPath == "" {
+		*dbPath = filepath.Join(*dataDir, "clouddrive.db")
+	}
+
+	store, err := db.Open(*dbPath)
+	if err != nil {
+		slog.Error("failed to open database", "err", err)
+		os.Exit(1)
+	}
+	defer func() { _ = store.Close() }()
+
+	u, err := store.GetUserByUsername(context.Background(), *username)
+	if err != nil {
+		slog.Error("user not found", "username", *username)
+		os.Exit(1)
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(*password), 12)
+	if err != nil {
+		slog.Error("failed to hash password", "err", err)
+		os.Exit(1)
+	}
+	if err := store.UpdateUserPassword(context.Background(), u.UserID, string(hash)); err != nil {
+		slog.Error("failed to update password", "err", err)
+		os.Exit(1)
+	}
+	if !*keepDevices {
+		_ = store.RevokeAllUserDevices(context.Background(), u.UserID)
+	}
+	slog.Info("password updated", "user_id", u.UserID, "username", u.Username, "devices_revoked", !*keepDevices)
 }
 
 func runReindex(args []string) {

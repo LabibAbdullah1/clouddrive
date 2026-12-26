@@ -3,6 +3,7 @@ import {
   IconClose,
   IconCloud,
   IconFolder,
+  IconKey,
   IconLogout,
   IconMenu,
   IconMoon,
@@ -10,37 +11,46 @@ import {
   IconShare,
   IconSun,
   IconTrash,
+  IconUsers,
 } from '../lib/icons';
-import type { NavSection, StorageQuota, ThemeMode } from '../lib/types';
+import type { NavSection, StorageQuota, ThemeMode, UserProfile } from '../lib/types';
 import { QuotaBar } from './QuotaBar';
 
-const NAV_ITEMS: { id: NavSection; label: string; icon: typeof IconFolder }[] = [
+const BASE_NAV_ITEMS: { id: NavSection; label: string; icon: typeof IconFolder; adminOnly?: boolean }[] = [
   { id: 'drive', label: 'File saya', icon: IconFolder },
   { id: 'shares', label: 'Link bersama', icon: IconShare },
   { id: 'trash', label: 'Sampah', icon: IconTrash },
+  { id: 'users', label: 'Pengguna', icon: IconUsers, adminOnly: true },
 ];
 
 export function AppShell({
   active,
   onNavigate,
+  me,
   quota,
   quotaLoading,
   theme,
   onToggleTheme,
+  onOpenPassword,
   onLogout,
   trashCount,
   children,
 }: {
   active: NavSection;
   onNavigate: (next: NavSection) => void;
+  me: UserProfile | null;
   quota: StorageQuota | null;
   quotaLoading: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  onOpenPassword: () => void;
   onLogout: () => void;
   trashCount: number;
   children: ReactNode;
 }) {
+  const isSuperAdmin = me?.role === 'superadmin';
+  const navItems = BASE_NAV_ITEMS.filter((it) => !it.adminOnly || isSuperAdmin);
+  const quotaLabel = isSuperAdmin && (!me || me.quota_bytes === 0) ? 'Penyimpanan server' : 'Kuota CloudDrive';
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -98,7 +108,7 @@ export function AppShell({
               Ruang kerja
             </p>
           )}
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+          {navItems.map(({ id, label, icon: Icon }) => {
             const isActive = active === id;
             return (
               <button
@@ -129,7 +139,17 @@ export function AppShell({
         </nav>
 
         <div className="flex flex-col gap-2 border-t border-[var(--border)] p-3">
-          <QuotaBar quota={quota} loading={quotaLoading} collapsed={collapsed} />
+          <QuotaBar quota={quota} loading={quotaLoading} collapsed={collapsed} label={quotaLabel} />
+          {!collapsed && me && (
+            <button
+              type="button"
+              className="btn btn-ghost w-full justify-start px-2.5 text-xs text-[var(--text-muted)]"
+              onClick={onOpenPassword}
+            >
+              <IconKey size={15} />
+              <span className="truncate">{me.username} · Ganti password</span>
+            </button>
+          )}
           <div className={`flex gap-1.5 ${collapsed ? 'flex-col' : ''}`}>
             <button
               type="button"
@@ -224,7 +244,7 @@ export function AppShell({
             </div>
 
             <nav className="flex flex-1 flex-col gap-1 p-3">
-              {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+              {navItems.map(({ id, label, icon: Icon }) => {
                 const isActive = active === id;
                 return (
                   <button
@@ -251,7 +271,18 @@ export function AppShell({
             </nav>
 
             <div className="flex flex-col gap-2.5 border-t border-[var(--border)] p-3">
-              <QuotaBar quota={quota} loading={quotaLoading} />
+              <QuotaBar quota={quota} loading={quotaLoading} label={quotaLabel} />
+              <button
+                type="button"
+                className="btn w-full justify-center"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onOpenPassword();
+                }}
+              >
+                <IconKey size={17} />
+                <span>Ganti password</span>
+              </button>
               <button
                 type="button"
                 className="btn w-full justify-center"

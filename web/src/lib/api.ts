@@ -1,9 +1,11 @@
 import type {
   FileItem,
+  ManagedUser,
   ShareBootstrap,
   ShareLinkItem,
   StorageQuota,
   TrashItem,
+  UserProfile,
 } from './types';
 
 const TOKEN_KEY = 'cd_token';
@@ -108,7 +110,7 @@ export function uploadWithProgress(
 }
 
 export async function loginAdmin(username: string, password: string): Promise<string> {
-  const data = await request<{ api_key: string }>(
+  const data = await request<{ access_token: string }>(
     '/api/v1/auth/login',
     {
       method: 'POST',
@@ -122,8 +124,8 @@ export async function loginAdmin(username: string, password: string): Promise<st
     },
     false,
   );
-  setToken(data.api_key);
-  return data.api_key;
+  setToken(data.access_token);
+  return data.access_token;
 }
 
 export async function logoutAdmin(): Promise<void> {
@@ -134,6 +136,59 @@ export async function logoutAdmin(): Promise<void> {
   } finally {
     setToken('');
   }
+}
+
+export async function fetchMe(): Promise<UserProfile> {
+  return request<UserProfile>('/api/v1/auth/me');
+}
+
+export async function changeOwnPassword(currentPassword: string, newPassword: string): Promise<void> {
+  await request('/api/v1/auth/change-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
+}
+
+export async function fetchAdminUsers(): Promise<ManagedUser[]> {
+  const data = await request<{ users?: ManagedUser[] }>('/api/v1/admin/users');
+  return Array.isArray(data.users) ? data.users : [];
+}
+
+export async function adminCreateUser(payload: {
+  username: string;
+  password: string;
+  role: 'superadmin' | 'user';
+  quota_bytes: number;
+}): Promise<UserProfile> {
+  return request<UserProfile>('/api/v1/admin/users', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function adminUpdateUserQuota(userId: string, quotaBytes: number): Promise<void> {
+  await request(`/api/v1/admin/users/${encodeURIComponent(userId)}/quota`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ quota_bytes: quotaBytes }),
+  });
+}
+
+export async function adminResetUserPassword(userId: string, password: string): Promise<void> {
+  await request(`/api/v1/admin/users/${encodeURIComponent(userId)}/password`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+}
+
+export async function adminDeleteUser(userId: string, deleteFiles: boolean): Promise<void> {
+  const q = deleteFiles ? '?delete_files=1' : '';
+  await request(`/api/v1/admin/users/${encodeURIComponent(userId)}${q}`, {
+    method: 'DELETE',
+  });
 }
 
 export async function fetchQuota(): Promise<StorageQuota> {

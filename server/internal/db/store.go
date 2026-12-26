@@ -22,7 +22,21 @@ type User struct {
 	UserID       string
 	Username     string
 	PasswordHash string
+	Role         string
+	RootPrefix   string
+	QuotaBytes   int64
 	CreatedAt    time.Time
+}
+
+type UserUsage struct {
+	UserID     string
+	Username   string
+	Role       string
+	RootPrefix string
+	QuotaBytes int64
+	FileCount  int64
+	UsedBytes  int64
+	CreatedAt  time.Time
 }
 
 type Device struct {
@@ -70,16 +84,37 @@ type UpsertResult struct {
 }
 
 func (s *Store) CreateUser(ctx context.Context, username, passwordHash string) (User, error) {
+	var total int
+	_ = s.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&total)
+	role := "user"
+	rootPrefix := "users/" + username
+	if total == 0 {
+		role = "superadmin"
+		rootPrefix = ""
+	}
+	return s.CreateUserWithOptions(ctx, username, passwordHash, role, rootPrefix, 0)
+}
+
+func (s *Store) CreateUserWithOptions(ctx context.Context, username, passwordHash, role, rootPrefix string, quotaBytes int64) (User, error) {
+	if role != "superadmin" && role != "user" {
+		role = "user"
+	}
+	if quotaBytes < 0 {
+		quotaBytes = 0
+	}
 	now := time.Now().UTC()
 	u := User{
 		UserID:       newID("u"),
 		Username:     username,
 		PasswordHash: passwordHash,
+		Role:         role,
+		RootPrefix:   rootPrefix,
+		QuotaBytes:   quotaBytes,
 		CreatedAt:    now,
 	}
 	_, err := s.sql.ExecContext(ctx,
-		`INSERT INTO users (user_id, username, password_hash, created_at) VALUES (?, ?, ?, ?)`,
-		u.UserID, u.Username, u.PasswordHash, now.Format(time.RFC3339Nano),
+		`INSERT INTO users (user_id, username, password_hash, role, root_prefix, quota_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		u.UserID, u.Username, u.PasswordHash, u.Role, u.RootPrefix, u.QuotaBytes, now.Format(time.RFC3339Nano),
 	)
 	if err != nil {
 		return User{}, err
@@ -91,9 +126,9 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (User, e
 	var u User
 	var created string
 	err := s.sql.QueryRowContext(ctx,
-		`SELECT user_id, username, password_hash, created_at FROM users WHERE username = ?`,
+		`SELECT user_id, username, password_hash, role, root_prefix, quota_bytes, created_at FROM users WHERE username = ?`,
 		username,
-	).Scan(&u.UserID, &u.Username, &u.PasswordHash, &created)
+	).Scan(&u.UserID, &u.Username, &u.PasswordHash, &u.Role, &u.RootPrefix, &u.QuotaBytes, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -102,6 +137,182 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (User, e
 	}
 	u.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	return u, nil
+}
+
+func (s *Store) GetUserByID(ctx context.Context, userID string) (User, error) {
+	var u User
+	var created string
+	err := s.sql.QueryRowContext(ctx,
+		`SELECT user_id, username, password_hash, role, root_prefix, quota_bytes, created_at FROM users WHERE user_id = ?`,
+		userID,
+	).Scan(&u.UserID, &u.Username, &u.PasswordHash, &u.Role, &u.RootPrefix, &u.QuotaBytes, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	u.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	return u, nil
+}
+
+func (s *Store) CountSuperAdmins(ctx context.Context) (int, error) {
+	var n int
+	err := s.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = 'superadmin'`).Scan(&n)
+	return n, err
+}
+
+func (s *Store) GetPrefixUsageBytes(ctx context.Context, rootPrefix string) (fileCount int64, usedBytes int64, err error) {
+	if rootPrefix == "" {
+		err = s.sql.QueryRowContext(ctx, `
+			SELECT COUNT(*), COALESCE(SUM(size_bytes), 0)
+			FROM files
+			WHERE is_deleted = 0 AND rel_path NOT LIKE 'users/%'
+		`).Scan(&fileCount, &usedBytes)
+		return
+	}
+	like := rootPrefix + "/%"
+	err = s.sql.QueryRowContext(ctx, `
+		SELECT COUNT(*), COALESCE(SUM(size_bytes), 0)
+		FROM files
+		WHERE is_deleted = 0 AND rel_path LIKE ?
+	`, like).Scan(&fileCount, &usedBytes)
+	return
+}
+
+func (s *Store) ListUsersWithUsage(ctx context.Context) ([]UserUsage, error) {
+	rows, err := s.sql.QueryContext(ctx, `
+		SELECT user_id, username, role, root_prefix, quota_bytes, created_at
+		FROM users
+		ORDER BY created_at ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []UserUsage
+	for rows.Next() {
+		var u UserUsage
+		var created string
+		if err := rows.Scan(&u.UserID, &u.Username, &u.Role, &u.RootPrefix, &u.QuotaBytes, &created); err != nil {
+			return nil, err
+		}
+		u.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+		out = append(out, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		count, used, err := s.GetPrefixUsageBytes(ctx, out[i].RootPrefix)
+		if err == nil {
+			out[i].FileCount = count
+			out[i].UsedBytes = used
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) UpdateUserPassword(ctx context.Context, userID, passwordHash string) error {
+	res, err := s.sql.ExecContext(ctx,
+		`UPDATE users SET password_hash = ? WHERE user_id = ?`,
+		passwordHash, userID,
+	)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) UpdateUserQuota(ctx context.Context, userID string, quotaBytes int64) error {
+	if quotaBytes < 0 {
+		quotaBytes = 0
+	}
+	res, err := s.sql.ExecContext(ctx,
+		`UPDATE users SET quota_bytes = ? WHERE user_id = ?`,
+		quotaBytes, userID,
+	)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) RevokeAllUserDevices(ctx context.Context, userID string) error {
+	_, err := s.sql.ExecContext(ctx,
+		`UPDATE devices SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
+		nowRFC3339(), userID,
+	)
+	return err
+}
+
+func (s *Store) RevokeOtherUserDevices(ctx context.Context, userID, keepClientID string) error {
+	_, err := s.sql.ExecContext(ctx,
+		`UPDATE devices SET revoked_at = ? WHERE user_id = ? AND client_id != ? AND revoked_at IS NULL`,
+		nowRFC3339(), userID, keepClientID,
+	)
+	return err
+}
+
+func (s *Store) DeleteUser(ctx context.Context, userID string) error {
+	res, err := s.sql.ExecContext(ctx, `DELETE FROM users WHERE user_id = ?`, userID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) SoftDeleteFilesByPrefix(ctx context.Context, rootPrefix string, retentionDays int, originClientID string) ([]FileRecord, error) {
+	if rootPrefix == "" {
+		return nil, errors.New("refusing to bulk delete empty prefix")
+	}
+	like := rootPrefix + "/%"
+	rows, err := s.sql.QueryContext(ctx, `
+		SELECT file_id, rel_path, rel_path_lower, size_bytes, sha256_hash, version, is_deleted, deleted_at, purge_after, updated_at
+		FROM files
+		WHERE is_deleted = 0 AND rel_path LIKE ?
+	`, like)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var targets []FileRecord
+	for rows.Next() {
+		var f FileRecord
+		var isDel int
+		var deletedAt, purgeAfter sql.NullString
+		var updated string
+		if err := rows.Scan(&f.FileID, &f.RelPath, &f.RelPathLower, &f.SizeBytes, &f.SHA256Hash, &f.Version, &isDel, &deletedAt, &purgeAfter, &updated); err != nil {
+			return nil, err
+		}
+		targets = append(targets, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	var deleted []FileRecord
+	for _, f := range targets {
+		res, err := s.SoftDeleteFileTx(ctx, f.FileID, f.Version, retentionDays, originClientID)
+		if err == nil {
+			deleted = append(deleted, res.File)
+		}
+	}
+	return deleted, nil
 }
 
 func (s *Store) UpsertDevice(ctx context.Context, d Device) error {

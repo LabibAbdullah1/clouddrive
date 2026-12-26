@@ -18,11 +18,75 @@ import (
 
 type ctxKey string
 
-const deviceCtxKey ctxKey = "auth_device"
+const (
+	deviceCtxKey ctxKey = "auth_device"
+	userCtxKey   ctxKey = "auth_user"
+)
 
 func deviceFromContext(ctx context.Context) (db.Device, bool) {
 	d, ok := ctx.Value(deviceCtxKey).(db.Device)
 	return d, ok
+}
+
+func userFromContext(ctx context.Context) (db.User, bool) {
+	u, ok := ctx.Value(userCtxKey).(db.User)
+	return u, ok
+}
+
+func isReservedUsersDir(relPath string) bool {
+	norm := strings.ToLower(strings.TrimLeft(strings.ReplaceAll(relPath, `\`, `/`), "/"))
+	return norm == "users" || strings.HasPrefix(norm, "users/")
+}
+
+// inScope enforces strict isolation: regular users stay inside their root_prefix,
+// while superadmin (root_prefix == "") cannot see or touch users/ via the app.
+func inScope(u db.User, serverRelPath string) bool {
+	if u.RootPrefix == "" {
+		return !isReservedUsersDir(serverRelPath)
+	}
+	return strings.HasPrefix(serverRelPath, u.RootPrefix+"/")
+}
+
+func scopePath(u db.User, clientRelPath string) (string, bool) {
+	if u.RootPrefix == "" {
+		if isReservedUsersDir(clientRelPath) {
+			return "", false
+		}
+		return clientRelPath, true
+	}
+	return u.RootPrefix + "/" + strings.TrimLeft(clientRelPath, "/"), true
+}
+
+func stripScope(u db.User, serverRelPath string) string {
+	if u.RootPrefix == "" {
+		return serverRelPath
+	}
+	return strings.TrimPrefix(serverRelPath, u.RootPrefix+"/")
+}
+
+func (s *Server) checkUserQuota(ctx context.Context, u db.User, deltaBytes int64) error {
+	if u.QuotaBytes <= 0 || deltaBytes <= 0 {
+		return nil
+	}
+	_, used, err := s.db.GetPrefixUsageBytes(ctx, u.RootPrefix)
+	if err != nil {
+		return err
+	}
+	if used+deltaBytes > u.QuotaBytes {
+		return errQuotaExceeded
+	}
+	return nil
+}
+
+func (s *Server) requireSuperAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		u, ok := userFromContext(r.Context())
+		if !ok || u.Role != "superadmin" {
+			writeError(w, http.StatusForbidden, "FORBIDDEN", "akses super admin diperlukan", false)
+			return
+		}
+		next(w, r)
+	})
 }
 
 func hashAPIKey(rawKey string) string {
@@ -73,8 +137,15 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
+		u, err := s.db.GetUserByID(r.Context(), dev.UserID)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "user no longer exists", false)
+			return
+		}
+
 		_ = s.db.TouchDeviceLastSeen(r.Context(), dev.ClientID)
 		ctx := context.WithValue(r.Context(), deviceCtxKey, dev)
+		ctx = context.WithValue(ctx, userCtxKey, u)
 		next(w, r.WithContext(ctx))
 	}
 }

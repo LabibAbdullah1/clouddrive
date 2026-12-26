@@ -5,10 +5,12 @@ export function QuotaBar({
   quota,
   loading,
   collapsed,
+  label = 'Penyimpanan server',
 }: {
   quota: StorageQuota | null;
   loading: boolean;
   collapsed?: boolean;
+  label?: string;
 }) {
   if (collapsed) return null;
   if (loading) {
@@ -32,7 +34,7 @@ export function QuotaBar({
   return (
     <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
       <div className="flex items-center justify-between text-xs font-medium text-[var(--text)]">
-        <span>Penyimpanan server</span>
+        <span>{label}</span>
         <span>{pct}%</span>
       </div>
       <div
