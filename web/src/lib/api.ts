@@ -552,6 +552,22 @@ export async function shareDeleteFile(cfg: ShareBootstrap, fileId: string) {
   return request(shareUrl(cfg, '/delete', { file_id: fileId }), { method: 'DELETE' }, false);
 }
 
+export async function shareRenameFolder(cfg: ShareBootstrap, folderPath: string, newName: string) {
+  return request(
+    shareUrl(cfg, '/rename-folder'),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder_path: folderPath, new_name: newName }),
+    },
+    false,
+  );
+}
+
+export async function shareDeleteFolder(cfg: ShareBootstrap, folderPath: string) {
+  return request(shareUrl(cfg, '/delete-folder', { sub: folderPath }), { method: 'DELETE' }, false);
+}
+
 export async function shareFetchDocxPreview(cfg: ShareBootstrap, fileId?: string): Promise<string> {
   const data = await request<{ text: string }>(
     shareUrl(cfg, '/preview-docx', fileId ? { file_id: fileId } : undefined),

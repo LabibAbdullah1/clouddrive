@@ -553,6 +553,123 @@ func (s *Server) handleShareDelete(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleShareRenameFolder(w http.ResponseWriter, r *http.Request) {
+	sh, token, _, ok := s.resolveSignedShare(w, r)
+	if !ok {
+		return
+	}
+	if !s.isShareUnlocked(r, sh, token) {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "password required", false)
+		return
+	}
+	if !sh.IsFolder || sh.Permission != "editor" {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "akses editor diperlukan", false)
+		return
+	}
+	var req struct {
+		FolderPath string `json:"folder_path"`
+		NewName    string `json:"new_name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON", false)
+		return
+	}
+	srcRel := strings.Trim(strings.TrimSpace(req.FolderPath), `/\`)
+	newName := strings.Trim(strings.TrimSpace(req.NewName), `/\`)
+	if srcRel == "" || newName == "" || strings.ContainsAny(newName, `/\`) {
+		writeError(w, http.StatusBadRequest, "INVALID_PATH", "nama folder baru tidak valid", false)
+		return
+	}
+	parentRel := ""
+	if idx := strings.LastIndex(srcRel, "/"); idx >= 0 {
+		parentRel = srcRel[:idx]
+	}
+	dstRel := newName
+	if parentRel != "" {
+		dstRel = parentRel + "/" + newName
+	}
+	srcFull, err1 := pathsanitize.Sanitize(sh.FolderPath + "/" + srcRel)
+	dstFull, err2 := pathsanitize.Sanitize(sh.FolderPath + "/" + dstRel)
+	if err1 != nil || err2 != nil ||
+		!strings.HasPrefix(srcFull, sh.FolderPath+"/") ||
+		!strings.HasPrefix(dstFull, sh.FolderPath+"/") ||
+		isSystemSecretPath(dstFull) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "path folder tidak diizinkan", false)
+		return
+	}
+	if srcFull == dstFull {
+		writeJSON(w, http.StatusOK, map[string]any{"renamed": 0, "folder_path": dstRel})
+		return
+	}
+	all, err := s.db.ListActiveFiles(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list files", true)
+		return
+	}
+	prefix := srcFull + "/"
+	renamed := 0
+	for _, f := range all {
+		if !strings.HasPrefix(f.RelPath, prefix) || isSystemSecretPath(f.RelPath) {
+			continue
+		}
+		inside := strings.TrimPrefix(f.RelPath, prefix)
+		target := dstFull + "/" + inside
+		if err := s.store.MoveBlob(f.RelPath, target); err != nil {
+			continue
+		}
+		if _, err := s.db.RenameFileTx(r.Context(), f.FileID, target, f.Version, "share_editor"); err != nil {
+			_ = s.store.MoveBlob(target, f.RelPath)
+			continue
+		}
+		renamed++
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"renamed": renamed, "folder_path": dstRel})
+}
+
+func (s *Server) handleShareDeleteFolder(w http.ResponseWriter, r *http.Request) {
+	sh, token, _, ok := s.resolveSignedShare(w, r)
+	if !ok {
+		return
+	}
+	if !s.isShareUnlocked(r, sh, token) {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "password required", false)
+		return
+	}
+	if !sh.IsFolder || sh.Permission != "editor" {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "akses editor diperlukan", false)
+		return
+	}
+	sub := strings.Trim(strings.TrimSpace(r.URL.Query().Get("sub")), `/\`)
+	if sub == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "sub folder path is required", false)
+		return
+	}
+	fullFolder, err := pathsanitize.Sanitize(sh.FolderPath + "/" + sub)
+	if err != nil || !strings.HasPrefix(fullFolder, sh.FolderPath+"/") {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "folder di luar share", false)
+		return
+	}
+	all, err := s.db.ListActiveFiles(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to list files", true)
+		return
+	}
+	prefix := fullFolder + "/"
+	deleted := 0
+	for _, f := range all {
+		if !strings.HasPrefix(f.RelPath, prefix) || isSystemSecretPath(f.RelPath) {
+			continue
+		}
+		res, dErr := s.db.SoftDeleteFileTx(r.Context(), f.FileID, f.Version, s.cfg.TrashRetentionDays, "share_editor")
+		if dErr != nil {
+			continue
+		}
+		_ = s.store.MoveToTrash(res.File.FileID, res.File.RelPath)
+		deleted++
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
+}
+
 func (s *Server) handleShareUpload(w http.ResponseWriter, r *http.Request) {
 	sh, token, _, ok := s.resolveSignedShare(w, r)
 	if !ok {

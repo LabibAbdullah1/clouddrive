@@ -1,5 +1,5 @@
-const CACHE_NAME = 'clouddrive-shell-v1';
-const SHELL_URLS = ['/', '/manifest.webmanifest', '/icon.svg'];
+const CACHE_NAME = 'clouddrive-shell-v2';
+const SHELL_URLS = ['/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -28,6 +28,23 @@ self.addEventListener('fetch', (event) => {
   ) {
     return;
   }
+
+  // Network-first for HTML so new deployments appear immediately without stale bundles.
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(
+      fetch(event.request)
+        .then((resp) => {
+          if (resp.ok) {
+            const copy = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return resp;
+        })
+        .catch(() => caches.match(event.request)),
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(event.request).then(
       (cached) =>

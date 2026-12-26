@@ -7,8 +7,10 @@ import {
   loginAdmin,
   shareCreateFile,
   shareDeleteFile,
+  shareDeleteFolder,
   shareFetchDocxPreview,
   shareRenameFile,
+  shareRenameFolder,
   shareSaveContent,
   shareUrl,
   uploadWithProgress,
@@ -139,6 +141,8 @@ export function SharePortalPage({
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [renaming, setRenaming] = useState<FileItem | null>(null);
   const [deleting, setDeleting] = useState<FileItem | null>(null);
+  const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
+  const [deletingFolder, setDeletingFolder] = useState<string | null>(null);
   const [modalBusy, setModalBusy] = useState(false);
   const [modalError, setModalError] = useState('');
   const [hasToken, setHasToken] = useState(() => Boolean(getToken()));
@@ -473,6 +477,8 @@ export function SharePortalPage({
                 onDownload={downloadFile}
                 onRename={canEdit ? (f) => { setModalError(''); setRenaming(f); } : undefined}
                 onDelete={canEdit ? setDeleting : undefined}
+                onRenameFolder={canEdit ? (fp) => { setModalError(''); setRenamingFolder(fp); } : undefined}
+                onDeleteFolder={canEdit ? setDeletingFolder : undefined}
               />
             ) : (
               <FileGrid
@@ -489,6 +495,8 @@ export function SharePortalPage({
                 onDownload={downloadFile}
                 onRename={canEdit ? (f) => { setModalError(''); setRenaming(f); } : undefined}
                 onDelete={canEdit ? setDeleting : undefined}
+                onRenameFolder={canEdit ? (fp) => { setModalError(''); setRenamingFolder(fp); } : undefined}
+                onDeleteFolder={canEdit ? setDeletingFolder : undefined}
               />
             )}
           </>
@@ -684,6 +692,52 @@ export function SharePortalPage({
             </div>
           </form>
         </ModalFrame>
+      )}
+
+      {renamingFolder && (
+        <PromptModal
+          title="Ubah nama folder"
+          label="Nama folder baru"
+          initialValue={baseName(renamingFolder)}
+          submitLabel="Simpan nama"
+          busy={modalBusy}
+          error={modalError}
+          onClose={() => setRenamingFolder(null)}
+          onSubmit={async (newName) => {
+            setModalBusy(true);
+            setModalError('');
+            try {
+              await shareRenameFolder(cfg, renamingFolder, newName);
+              setRenamingFolder(null);
+              await load();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal mengubah nama folder.');
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {deletingFolder && (
+        <ConfirmModal
+          title="Hapus folder?"
+          message={`Folder "${baseName(deletingFolder)}" beserta seluruh isinya akan dipindahkan ke Sampah.`}
+          confirmLabel="Hapus folder"
+          danger
+          busy={modalBusy}
+          onClose={() => setDeletingFolder(null)}
+          onConfirm={async () => {
+            setModalBusy(true);
+            try {
+              await shareDeleteFolder(cfg, deletingFolder);
+              setDeletingFolder(null);
+              await load();
+            } finally {
+              setModalBusy(false);
+            }
+          }}
+        />
       )}
 
       {deleting && (

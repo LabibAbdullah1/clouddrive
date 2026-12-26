@@ -34,6 +34,8 @@ export function FileTable({
   onCopyFile,
   onCutFolder,
   onCopyFolder,
+  onRenameFolder,
+  onDeleteFolder,
   onShareFile,
   onShareFolder,
   onDelete,
@@ -57,6 +59,8 @@ export function FileTable({
   onCopyFile?: (file: FileItem) => void;
   onCutFolder?: (path: string) => void;
   onCopyFolder?: (path: string) => void;
+  onRenameFolder?: (path: string) => void;
+  onDeleteFolder?: (path: string) => void;
   onShareFile?: (file: FileItem) => void;
   onShareFolder?: (path: string) => void;
   onDelete?: (file: FileItem) => void;
@@ -77,6 +81,9 @@ export function FileTable({
     const items: ActionMenuItem[] = [
       { label: 'Buka folder', icon: <IconFolder size={15} />, onSelect: () => onOpenFolder(path) },
     ];
+    if (canEdit && onRenameFolder) {
+      items.push({ label: 'Ubah nama', icon: <IconEdit size={15} />, onSelect: () => onRenameFolder(path) });
+    }
     if (canEdit && onCutFolder) {
       items.push({ label: 'Potong (Pindahkan)', icon: <IconFolderMove size={15} />, onSelect: () => onCutFolder(path) });
     }
@@ -85,6 +92,9 @@ export function FileTable({
     }
     if (canShare && onShareFolder) {
       items.push({ label: 'Bagikan', icon: <IconShare size={15} />, onSelect: () => onShareFolder(path) });
+    }
+    if (canEdit && onDeleteFolder) {
+      items.push({ label: 'Hapus folder', icon: <IconTrash size={15} />, danger: true, onSelect: () => onDeleteFolder(path) });
     }
     return items;
   };
