@@ -1,5 +1,5 @@
 #define MyAppName "CloudDrive"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "5.0.0"
 #define MyAppPublisher "LabibAbdullah1"
 #define MyAppURL "https://github.com/LabibAbdullah1/clouddrive"
 #define MyAppExeName "clouddrive-tray.exe"

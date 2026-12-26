@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	appVersion = "1.0.0"
+	appVersion = "5.0.0"
 
 	wmApp       = 0x8000
 	wmTray      = wmApp + 1
