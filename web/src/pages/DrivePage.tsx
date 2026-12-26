@@ -89,15 +89,22 @@ function buildEntries(
   const folderSizes = new Map<string, number>();
   const items: DirEntry[] = [];
 
-  for (const f of cleanFiles) {
+  for (const f of files) {
     if (prefix && !f.rel_path.startsWith(prefix)) continue;
     const rest = prefix ? f.rel_path.slice(prefix.length) : f.rel_path;
     const slash = rest.indexOf('/');
+    const isKeep = baseName(f.rel_path) === '.keep';
     if (slash >= 0) {
       const dir = rest.slice(0, slash);
-      folderCounts.set(dir, (folderCounts.get(dir) || 0) + 1);
-      folderSizes.set(dir, (folderSizes.get(dir) || 0) + f.size_bytes);
-    } else if (rest) {
+      if (!folderCounts.has(dir)) {
+        folderCounts.set(dir, 0);
+        folderSizes.set(dir, 0);
+      }
+      if (!isKeep) {
+        folderCounts.set(dir, (folderCounts.get(dir) || 0) + 1);
+        folderSizes.set(dir, (folderSizes.get(dir) || 0) + f.size_bytes);
+      }
+    } else if (rest && !isKeep) {
       items.push({ kind: 'file', name: rest, path: f.rel_path, file: f });
     }
   }
