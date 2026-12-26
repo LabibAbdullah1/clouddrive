@@ -86,6 +86,7 @@ function buildEntries(
 
   const prefix = cwd ? `${cwd}/` : '';
   const folderCounts = new Map<string, number>();
+  const folderSizes = new Map<string, number>();
   const items: DirEntry[] = [];
 
   for (const f of cleanFiles) {
@@ -95,6 +96,7 @@ function buildEntries(
     if (slash >= 0) {
       const dir = rest.slice(0, slash);
       folderCounts.set(dir, (folderCounts.get(dir) || 0) + 1);
+      folderSizes.set(dir, (folderSizes.get(dir) || 0) + f.size_bytes);
     } else if (rest) {
       items.push({ kind: 'file', name: rest, path: f.rel_path, file: f });
     }
@@ -105,6 +107,7 @@ function buildEntries(
     name,
     path: joinRelPath(cwd, name),
     count,
+    sizeBytes: folderSizes.get(name) || 0,
   }));
 
   return sortEntriesByKey([...folders, ...items], sortBy);
@@ -590,6 +593,7 @@ export function DrivePage({
             files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
             folders: selectedFolderList,
           });
+          clearSelection();
         }}
         onCopy={() => {
           setPasteError('');
@@ -598,6 +602,7 @@ export function DrivePage({
             files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
             folders: selectedFolderList,
           });
+          clearSelection();
         }}
         onDownload={async () => {
           if (selectedFiles.length === 0) return;
@@ -611,11 +616,6 @@ export function DrivePage({
           } finally {
             setBulkBusy(false);
           }
-        }}
-        onMove={() => {
-          setModalError('');
-          setMovingFiles(selectedFiles);
-          setMovingFolders(selectedFolderList);
         }}
         onDelete={() => setBulkDeleting(true)}
       />

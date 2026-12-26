@@ -190,11 +190,11 @@ export function FileTable({
                         <span className="truncate">{entry.name}</span>
                       </button>
                     </td>
-                    <td className="px-3 py-2.5 text-right text-xs text-[var(--text-muted)]">
-                      {entry.count} item
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs text-[var(--text-muted)]">
+                      {formatBytes(entry.sizeBytes)}
                     </td>
-                    <td className="hidden px-3 py-2.5 text-xs text-[var(--text-muted)] md:table-cell">
-                      Folder
+                    <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs text-[var(--text-muted)] md:table-cell">
+                      Folder · {entry.count} item
                     </td>
                     <td className="py-2 pr-3 text-right">
                       <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
@@ -292,7 +292,7 @@ export function FileTable({
                       {entry.name}
                     </p>
                     <p className="mt-0.5 mb-0 text-xs text-[var(--text-muted)]">
-                      Folder · {entry.count} item
+                      {entry.count} item · {formatBytes(entry.sizeBytes)}
                     </p>
                   </div>
                 </button>

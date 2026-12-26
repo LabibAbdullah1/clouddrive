@@ -115,6 +115,7 @@ export interface FolderEntry {
   name: string;
   path: string;
   count: number;
+  sizeBytes: number;
 }
 
 export interface FileEntry {

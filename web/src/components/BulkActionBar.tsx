@@ -8,7 +8,6 @@ export function BulkActionBar({
   onDownload,
   onCut,
   onCopy,
-  onMove,
   onDelete,
   onClear,
 }: {
@@ -19,7 +18,6 @@ export function BulkActionBar({
   onDownload: () => void;
   onCut?: () => void;
   onCopy?: () => void;
-  onMove?: () => void;
   onDelete?: () => void;
   onClear: () => void;
 }) {
@@ -69,17 +67,6 @@ export function BulkActionBar({
           >
             <IconCopy size={15} />
             <span>Salin</span>
-          </button>
-        )}
-        {canEdit && onMove && (
-          <button
-            type="button"
-            className="btn min-h-[36px] px-3 text-xs"
-            disabled={busy}
-            onClick={onMove}
-          >
-            <IconFolderMove size={15} />
-            <span>Pindahkan</span>
           </button>
         )}
         {canEdit && onDelete && (

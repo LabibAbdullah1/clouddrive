@@ -75,6 +75,7 @@ function buildShareEntries(
   }
   const prefix = cwd ? `${cwd}/` : '';
   const folderCounts = new Map<string, number>();
+  const folderSizes = new Map<string, number>();
   const items: DirEntry[] = [];
 
   // Register empty folders returned from the server (.keep markers hidden).
@@ -86,6 +87,7 @@ function buildShareEntries(
     const dir = slash >= 0 ? rest.slice(0, slash) : rest;
     if (dir && !folderCounts.has(dir)) {
       folderCounts.set(dir, 0);
+      folderSizes.set(dir, 0);
     }
   }
 
@@ -96,6 +98,7 @@ function buildShareEntries(
     if (slash >= 0) {
       const dir = rest.slice(0, slash);
       folderCounts.set(dir, (folderCounts.get(dir) || 0) + 1);
+      folderSizes.set(dir, (folderSizes.get(dir) || 0) + f.size_bytes);
     } else if (rest) {
       items.push({ kind: 'file', name: rest, path: f.rel_path, file: f });
     }
@@ -106,6 +109,7 @@ function buildShareEntries(
     name,
     path: joinRelPath(cwd, name),
     count,
+    sizeBytes: folderSizes.get(name) || 0,
   }));
 
   return sortEntriesByKey([...folders, ...items], sortBy);

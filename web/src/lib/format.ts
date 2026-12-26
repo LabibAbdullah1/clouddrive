@@ -96,13 +96,15 @@ export function naturalCompare(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 }
 
-export function sortEntriesByKey<T extends { kind: 'folder' | 'file'; name: string; file?: { size_bytes: number; updated_at?: string } }>(
+export function sortEntriesByKey<T extends { kind: 'folder' | 'file'; name: string; sizeBytes?: number; file?: { size_bytes: number; updated_at?: string } }>(
   list: T[],
   sortBy: SortKey,
 ): T[] {
   return [...list].sort((a, b) => {
     if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
     if (a.kind === 'folder' && b.kind === 'folder') {
+      if (sortBy === 'size-desc') return (b.sizeBytes || 0) - (a.sizeBytes || 0);
+      if (sortBy === 'size-asc') return (a.sizeBytes || 0) - (b.sizeBytes || 0);
       return sortBy === 'name-desc' ? naturalCompare(b.name, a.name) : naturalCompare(a.name, b.name);
     }
     const fa = a.file!;

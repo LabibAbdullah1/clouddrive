@@ -211,7 +211,9 @@ export function FileGrid({
                 <span className="line-clamp-2 w-full break-words text-sm font-semibold text-[var(--text)]">
                   {entry.name}
                 </span>
-                <span className="text-xs text-[var(--text-muted)]">{entry.count} item</span>
+                <span className="text-xs text-[var(--text-muted)]">
+                  {entry.count} item · {formatBytes(entry.sizeBytes)}
+                </span>
               </button>
             </div>
           );
