@@ -91,6 +91,9 @@ if [[ -z "${CLOUDDRIVE_ADMIN_PASS:-}" ]]; then
   echo "  $BIN_PATH init-user -data-dir $DATA_DIR -username admin -password \"PASSWORD_KUAT\""
   echo ""
 fi
+echo "Reset password user (jika lupa password, otomatis cabut sesi lama):"
+echo "  $BIN_PATH reset-password -data-dir $DATA_DIR -username admin -password \"PASSWORD_BARU_KUAT\""
+echo ""
 echo "Tambahkan di cPanel -> Cron Jobs (setiap 5 menit: */5 * * * *) sebagai auto-restart:"
 echo "  pgrep -f \"$BIN_PATH serve\" >/dev/null || nohup $BIN_PATH serve -addr $LISTEN_ADDR -data-dir $DATA_DIR -webdav=$ENABLE_WEBDAV >> $LOG_FILE 2>&1 &"
 echo ""
