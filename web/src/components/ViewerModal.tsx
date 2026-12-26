@@ -1,31 +1,108 @@
-import { useEffect, useState } from 'react';
-import { baseName, formatBytes, previewKind } from '../lib/format';
-import { IconDownload } from '../lib/icons';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  fetchFileVersions,
+  restoreFileVersion,
+  type FileVersionItem,
+} from '../lib/api';
+import { baseName, fileExtension, formatBytes, formatDate, previewKind } from '../lib/format';
+import { IconDownload, IconRestore } from '../lib/icons';
 import type { FileItem } from '../lib/types';
 import { ModalFrame } from './Modals';
+
+function parseCSV(raw: string): string[][] {
+  const rows: string[][] = [];
+  let curRow: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inQuotes) {
+      if (ch === '"' && raw[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      curRow.push(cur);
+      cur = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && raw[i + 1] === '\n') i++;
+      curRow.push(cur);
+      if (curRow.some((c) => c !== '')) rows.push(curRow);
+      curRow = [];
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur !== '' || curRow.length > 0) {
+    curRow.push(cur);
+    rows.push(curRow);
+  }
+  return rows.slice(0, 200);
+}
+
+function MarkdownPreview({ text }: { text: string }) {
+  const blocks = useMemo(() => text.split(/\r?\n/), [text]);
+  return (
+    <div className="max-h-[62dvh] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm leading-relaxed">
+      {blocks.map((line, i) => {
+        if (line.startsWith('### ')) {
+          return <h3 key={i} className="mt-4 mb-1 text-base font-semibold">{line.slice(4)}</h3>;
+        }
+        if (line.startsWith('## ')) {
+          return <h2 key={i} className="mt-4 mb-1.5 text-lg font-semibold">{line.slice(3)}</h2>;
+        }
+        if (line.startsWith('# ')) {
+          return <h1 key={i} className="mt-2 mb-2 text-xl font-bold">{line.slice(2)}</h1>;
+        }
+        if (line.startsWith('- ') || line.startsWith('* ')) {
+          return <li key={i} className="ml-5 list-disc">{line.slice(2)}</li>;
+        }
+        if (line.trim() === '') {
+          return <div key={i} className="h-2" />;
+        }
+        return <p key={i} className="my-1 whitespace-pre-wrap">{line}</p>;
+      })}
+    </div>
+  );
+}
 
 export function ViewerModal({
   file,
   canEdit,
+  enableVersions = false,
   loadBlobUrl,
   loadText,
   loadDocxText,
   onSaveText,
+  onRestored,
   onDownload,
   onClose,
 }: {
   file: FileItem;
   canEdit: boolean;
+  enableVersions?: boolean;
   loadBlobUrl: (file: FileItem) => Promise<string>;
   loadText: (file: FileItem) => Promise<string>;
   loadDocxText: (file: FileItem) => Promise<string>;
   onSaveText?: (file: FileItem, content: string) => Promise<void>;
+  onRestored?: (updated: { size_bytes: number; version: number }) => Promise<void>;
   onDownload: (file: FileItem) => void;
   onClose: () => void;
 }) {
   const kind = previewKind(file.rel_path);
+  const ext = fileExtension(file.rel_path);
+  const isMD = ext === 'md';
+  const isCSV = ext === 'csv';
   const title = baseName(file.rel_path);
 
+  const [tab, setTab] = useState<'edit' | 'preview' | 'history'>(isMD || isCSV ? 'preview' : 'edit');
   const [loading, setLoading] = useState(kind !== 'binary');
   const [error, setError] = useState('');
   const [blobUrl, setBlobUrl] = useState('');
@@ -33,6 +110,10 @@ export function ViewerModal({
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
+  const [versions, setVersions] = useState<FileVersionItem[]>([]);
+  const [verLoading, setVerLoading] = useState(false);
+
+  const csvRows = useMemo(() => (isCSV ? parseCSV(text) : []), [isCSV, text]);
 
   useEffect(() => {
     let active = true;
@@ -68,7 +149,18 @@ export function ViewerModal({
       active = false;
       if (createdUrl.startsWith('blob:')) URL.revokeObjectURL(createdUrl);
     };
-  }, [file.file_id, file.rel_path, kind]);
+  }, [file.file_id, file.rel_path, file.version, kind]);
+
+  const loadVersions = async () => {
+    setVerLoading(true);
+    try {
+      setVersions(await fetchFileVersions(file.file_id));
+    } catch {
+      setVersions([]);
+    } finally {
+      setVerLoading(false);
+    }
+  };
 
   const handleSave = async () => {
     if (!canEdit || !onSaveText || saving) return;
@@ -101,12 +193,44 @@ export function ViewerModal({
   return (
     <ModalFrame title={title} onClose={onClose} wide>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-        <span>
-          {formatBytes(file.size_bytes)} · v{file.version}
-          {kind === 'docx' ? ' · Preview baca saja' : ''}
-        </span>
         <div className="flex flex-wrap items-center gap-2">
-          {kind === 'text' && canEdit && onSaveText && (
+          <span>
+            {formatBytes(file.size_bytes)} · v{file.version}
+            {kind === 'docx' ? ' · Preview baca saja' : ''}
+          </span>
+          {(isMD || isCSV) && (
+            <div className="flex gap-1">
+              <button
+                type="button"
+                className={`btn min-h-[30px] px-2.5 text-xs ${tab === 'preview' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
+                onClick={() => setTab('preview')}
+              >
+                {isCSV ? 'Tabel' : 'Preview'}
+              </button>
+              <button
+                type="button"
+                className={`btn min-h-[30px] px-2.5 text-xs ${tab === 'edit' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
+                onClick={() => setTab('edit')}
+              >
+                Edit
+              </button>
+            </div>
+          )}
+          {enableVersions && kind === 'text' && (
+            <button
+              type="button"
+              className={`btn min-h-[30px] px-2.5 text-xs ${tab === 'history' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
+              onClick={() => {
+                setTab('history');
+                void loadVersions();
+              }}
+            >
+              Riwayat
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {kind === 'text' && canEdit && onSaveText && tab !== 'history' && (
             <button
               type="button"
               className="btn btn-primary min-h-[34px] px-3 text-xs"
@@ -138,13 +262,50 @@ export function ViewerModal({
         </p>
       )}
 
-      {loading && (
+      {tab === 'history' && (
+        <div className="surface-card divide-y divide-[var(--border)] overflow-hidden">
+          {verLoading && <p className="m-0 p-4 text-center text-sm text-[var(--text-muted)]">Memuat riwayat versi...</p>}
+          {!verLoading && versions.length === 0 && (
+            <p className="m-0 p-6 text-center text-sm text-[var(--text-muted)]">
+              Belum ada versi sebelumnya tersimpan untuk file ini.
+            </p>
+          )}
+          {!verLoading &&
+            versions.map((v) => (
+              <div key={v.version} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                <div>
+                  <p className="m-0 font-semibold">Versi v{v.version}</p>
+                  <p className="m-0 text-xs text-[var(--text-muted)]">
+                    {formatBytes(v.size_bytes)} · {formatDate(v.modified_at)}
+                  </p>
+                </div>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="btn min-h-[34px] text-xs"
+                    onClick={async () => {
+                      const res = await restoreFileVersion(file.file_id, v.version);
+                      setSaveNotice(`Berhasil dipulihkan dari v${v.version}.`);
+                      setTab('edit');
+                      if (onRestored) await onRestored({ size_bytes: res.size_bytes, version: res.version });
+                    }}
+                  >
+                    <IconRestore size={14} />
+                    <span>Pulihkan</span>
+                  </button>
+                )}
+              </div>
+            ))}
+        </div>
+      )}
+
+      {tab !== 'history' && loading && (
         <div className="py-16 text-center text-sm text-[var(--text-muted)]" role="status">
           Memuat isi file...
         </div>
       )}
 
-      {!loading && !error && kind === 'binary' && (
+      {tab !== 'history' && !loading && !error && kind === 'binary' && (
         <div className="py-12 text-center">
           <p className="m-0 text-sm text-[var(--text-muted)]">
             Format file ini tidak mendukung preview di browser.
@@ -156,45 +317,51 @@ export function ViewerModal({
         </div>
       )}
 
-      {!loading && !error && kind === 'image' && blobUrl && (
+      {tab !== 'history' && !loading && !error && kind === 'image' && blobUrl && (
         <div className="flex justify-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-2">
-          <img
-            src={blobUrl}
-            alt={title}
-            className="max-h-[68dvh] w-auto max-w-full object-contain"
-          />
+          <img src={blobUrl} alt={title} className="max-h-[68dvh] w-auto max-w-full object-contain" />
         </div>
       )}
 
-      {!loading && !error && kind === 'pdf' && blobUrl && (
-        <iframe
-          src={blobUrl}
-          title={title}
-          className="h-[68dvh] w-full rounded-[var(--radius-md)] border border-[var(--border)]"
-        />
+      {tab !== 'history' && !loading && !error && kind === 'pdf' && blobUrl && (
+        <iframe src={blobUrl} title={title} className="h-[68dvh] w-full rounded-[var(--radius-md)] border border-[var(--border)]" />
       )}
 
-      {!loading && !error && kind === 'video' && blobUrl && (
-        <video
-          src={blobUrl}
-          controls
-          className="max-h-[68dvh] w-full rounded-[var(--radius-md)] bg-black"
-        />
+      {tab !== 'history' && !loading && !error && kind === 'video' && blobUrl && (
+        <video src={blobUrl} controls className="max-h-[68dvh] w-full rounded-[var(--radius-md)] bg-black" />
       )}
 
-      {!loading && !error && kind === 'audio' && blobUrl && (
+      {tab !== 'history' && !loading && !error && kind === 'audio' && blobUrl && (
         <div className="py-8">
           <audio src={blobUrl} controls className="w-full" />
         </div>
       )}
 
-      {!loading && !error && kind === 'docx' && (
+      {tab !== 'history' && !loading && !error && kind === 'docx' && (
         <div className="max-h-[65dvh] overflow-y-auto whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm leading-relaxed">
           {text || 'Dokumen tidak berisi teks yang dapat dibaca.'}
         </div>
       )}
 
-      {!loading && !error && kind === 'text' && (
+      {tab === 'preview' && !loading && !error && isMD && <MarkdownPreview text={text} />}
+
+      {tab === 'preview' && !loading && !error && isCSV && (
+        <div className="max-h-[62dvh] overflow-auto rounded-[var(--radius-md)] border border-[var(--border)]">
+          <table className="w-full border-collapse text-left text-xs">
+            <tbody>
+              {csvRows.map((row, ri) => (
+                <tr key={ri} className={ri === 0 ? 'bg-[var(--surface-subtle)] font-semibold' : 'border-t border-[var(--border)]'}>
+                  {row.map((cell, ci) => (
+                    <td key={ci} className="whitespace-nowrap px-3 py-2">{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {(tab === 'edit' || (!isMD && !isCSV && tab !== 'history')) && !loading && !error && kind === 'text' && (
         <textarea
           value={text}
           readOnly={!canEdit || !onSaveText}

@@ -334,6 +334,41 @@ export async function fetchDocxPreview(fileId: string): Promise<string> {
   return data.text || '';
 }
 
+export async function fetchStarred(): Promise<string[]> {
+  const data = await request<{ file_ids?: string[] }>('/api/v1/files/stars');
+  return Array.isArray(data.file_ids) ? data.file_ids : [];
+}
+
+export async function starFile(fileId: string): Promise<void> {
+  await request(`/api/v1/files/${encodeURIComponent(fileId)}/star`, { method: 'POST' });
+}
+
+export async function unstarFile(fileId: string): Promise<void> {
+  await request(`/api/v1/files/${encodeURIComponent(fileId)}/star`, { method: 'DELETE' });
+}
+
+export interface FileVersionItem {
+  version: number;
+  size_bytes: number;
+  modified_at: string;
+}
+
+export async function fetchFileVersions(fileId: string): Promise<FileVersionItem[]> {
+  const data = await request<{ versions?: FileVersionItem[] }>(
+    `/api/v1/files/${encodeURIComponent(fileId)}/versions`,
+  );
+  return Array.isArray(data.versions) ? data.versions : [];
+}
+
+export async function restoreFileVersion(
+  fileId: string,
+  version: number,
+): Promise<{ file_id: string; size_bytes: number; version: number }> {
+  return request(`/api/v1/files/${encodeURIComponent(fileId)}/versions/${version}/restore`, {
+    method: 'POST',
+  });
+}
+
 export function adminDownloadUrl(fileId: string, inline = false): string {
   const q = new URLSearchParams({ file_id: fileId });
   if (inline) q.set('inline', '1');

@@ -138,6 +138,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/v1/files/{file_id}", s.requireAuth(s.handleDelete))
 	s.mux.HandleFunc("DELETE /api/v1/files/{file_id}/purge", s.requireAuth(s.handlePurge))
 	s.mux.HandleFunc("POST /api/v1/files/{file_id}/restore", s.requireAuth(s.handleRestore))
+	s.mux.HandleFunc("GET /api/v1/files/stars", s.requireAuth(s.handleListStars))
+	s.mux.HandleFunc("POST /api/v1/files/{file_id}/star", s.requireAuth(s.handleStarFile))
+	s.mux.HandleFunc("DELETE /api/v1/files/{file_id}/star", s.requireAuth(s.handleUnstarFile))
+	s.mux.HandleFunc("GET /api/v1/files/{file_id}/versions", s.requireAuth(s.handleListFileVersions))
+	s.mux.HandleFunc("POST /api/v1/files/{file_id}/versions/{version}/restore", s.requireAuth(s.handleRestoreFileVersion))
 
 	s.mux.HandleFunc("POST /api/v1/shares", s.requireAuth(s.handleCreateShare))
 	s.mux.HandleFunc("GET /api/v1/shares", s.requireAuth(s.handleListShares))

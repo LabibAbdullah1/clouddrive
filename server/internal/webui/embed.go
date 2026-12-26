@@ -38,6 +38,26 @@ func Handler() http.Handler {
 			fileSrv.ServeHTTP(w, r)
 			return
 		}
+		if r.URL.Path == "/manifest.webmanifest" || r.URL.Path == "/sw.js" || r.URL.Path == "/icon.svg" {
+			name := "dist" + r.URL.Path
+			data, err := assets.ReadFile(name)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			switch r.URL.Path {
+			case "/manifest.webmanifest":
+				w.Header().Set("Content-Type", "application/manifest+json")
+			case "/sw.js":
+				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-cache")
+			case "/icon.svg":
+				w.Header().Set("Content-Type", "image/svg+xml")
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(data)
+			return
+		}
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-cache")

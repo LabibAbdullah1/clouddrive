@@ -10,9 +10,12 @@ import {
   fetchAuthenticatedBlobUrl,
   fetchAuthenticatedText,
   fetchDocxPreview,
+  fetchStarred,
   moveFolder,
   renameFile,
   saveFileContent,
+  starFile,
+  unstarFile,
   uploadWithProgress,
 } from '../lib/api';
 import { baseName, joinRelPath, previewKind } from '../lib/format';
@@ -36,11 +39,12 @@ import { UploadBanner } from '../components/UploadBanner';
 import { ViewerModal } from '../components/ViewerModal';
 
 type SortKey = 'name-asc' | 'name-desc' | 'size-desc' | 'size-asc' | 'date-desc' | 'date-asc';
-type TypeFilter = 'all' | 'image' | 'doc' | 'video' | 'audio';
+type TypeFilter = 'all' | 'starred' | 'recent' | 'image' | 'doc' | 'video' | 'audio';
 
-function matchesFilter(relPath: string, filter: TypeFilter): boolean {
-  if (filter === 'all') return true;
-  const k = previewKind(relPath);
+function matchesFilter(f: FileItem, filter: TypeFilter, starredIds: Set<string>): boolean {
+  if (filter === 'all' || filter === 'recent') return true;
+  if (filter === 'starred') return starredIds.has(f.file_id);
+  const k = previewKind(f.rel_path);
   if (filter === 'image') return k === 'image';
   if (filter === 'video') return k === 'video';
   if (filter === 'audio') return k === 'audio';
@@ -78,11 +82,20 @@ function buildEntries(
   query: string,
   sortBy: SortKey,
   typeFilter: TypeFilter,
+  starredIds: Set<string>,
 ): DirEntry[] {
   const cleanFiles = files.filter(
-    (f) => baseName(f.rel_path) !== '.keep' && matchesFilter(f.rel_path, typeFilter),
+    (f) => baseName(f.rel_path) !== '.keep' && matchesFilter(f, typeFilter, starredIds),
   );
   const q = query.trim().toLowerCase();
+  if (typeFilter === 'recent') {
+    const recent = [...cleanFiles]
+      .filter((f) => !q || f.rel_path.toLowerCase().includes(q))
+      .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
+      .slice(0, 20)
+      .map((f) => ({ kind: 'file' as const, name: f.rel_path, path: f.rel_path, file: f }));
+    return recent;
+  }
   if (q || typeFilter !== 'all') {
     const filtered = cleanFiles
       .filter((f) => !q || f.rel_path.toLowerCase().includes(q))
@@ -151,6 +164,7 @@ export function DrivePage({
   const [pasteError, setPasteError] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('name-asc');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [starredIds, setStarredIds] = useState<Set<string>>(() => new Set());
   const [sharing, setSharing] = useState<{ label: string; isFolder: boolean; fileId?: string; folderPath?: string } | null>(null);
   const [shareUrlResult, setShareUrlResult] = useState('');
   const [modalBusy, setModalBusy] = useState(false);
@@ -158,9 +172,34 @@ export function DrivePage({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    fetchStarred()
+      .then((ids) => setStarredIds(new Set(ids)))
+      .catch(() => {});
+  }, []);
+
+  const toggleStar = async (f: FileItem) => {
+    const isStarred = starredIds.has(f.file_id);
+    if (isStarred) {
+      await unstarFile(f.file_id);
+      setStarredIds((prev) => {
+        const next = new Set(prev);
+        next.delete(f.file_id);
+        return next;
+      });
+    } else {
+      await starFile(f.file_id);
+      setStarredIds((prev) => {
+        const next = new Set(prev);
+        next.add(f.file_id);
+        return next;
+      });
+    }
+  };
+
   const entries = useMemo(
-    () => buildEntries(files, cwd, query, sortBy, typeFilter),
-    [files, cwd, query, sortBy, typeFilter],
+    () => buildEntries(files, cwd, query, sortBy, typeFilter, starredIds),
+    [files, cwd, query, sortBy, typeFilter, starredIds],
   );
   const crumbs = cwd ? cwd.split('/') : [];
   const allFolders = useMemo(() => {
@@ -461,6 +500,8 @@ export function DrivePage({
             aria-label="Filter tipe file"
           >
             <option value="all">Semua tipe</option>
+            <option value="starred">Favorit</option>
+            <option value="recent">Terbaru (20)</option>
             <option value="image">Gambar</option>
             <option value="doc">Dokumen</option>
             <option value="video">Video</option>
@@ -640,6 +681,8 @@ export function DrivePage({
             setPasteError('');
             setClipboard({ mode: 'copy', files: [], folders: [p] });
           }}
+          starredIds={starredIds}
+          onToggleStar={(f) => void toggleStar(f)}
           onShareFile={(f) => {
             setModalError('');
             setShareUrlResult('');
@@ -689,6 +732,8 @@ export function DrivePage({
             setPasteError('');
             setClipboard({ mode: 'copy', files: [], folders: [p] });
           }}
+          starredIds={starredIds}
+          onToggleStar={(f) => void toggleStar(f)}
           onShareFile={(f) => {
             setModalError('');
             setShareUrlResult('');
@@ -707,12 +752,17 @@ export function DrivePage({
         <ViewerModal
           file={viewing}
           canEdit
+          enableVersions
           loadBlobUrl={(f) => fetchAuthenticatedBlobUrl(adminDownloadUrl(f.file_id, true))}
           loadText={(f) => fetchAuthenticatedText(adminDownloadUrl(f.file_id, true))}
           loadDocxText={(f) => fetchDocxPreview(f.file_id)}
           onSaveText={async (f, content) => {
             const res = await saveFileContent(f.file_id, content, f.version);
             setViewing({ ...f, size_bytes: res.size_bytes, version: res.version });
+            await onRefresh();
+          }}
+          onRestored={async (updated) => {
+            setViewing((prev) => (prev ? { ...prev, size_bytes: updated.size_bytes, version: updated.version } : prev));
             await onRefresh();
           }}
           onDownload={(f) => void handleDownload(f)}

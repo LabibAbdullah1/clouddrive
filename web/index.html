@@ -3,6 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f52ba" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>CloudDrive</title>
     <script>
       (function () {
@@ -10,6 +13,11 @@
           var saved = localStorage.getItem('cd_theme');
           if (saved === 'dark') {
             document.documentElement.classList.add('dark');
+          }
+          if ('serviceWorker' in navigator && !window.__CLOUDDRIVE_SHARE__) {
+            window.addEventListener('load', function () {
+              navigator.serviceWorker.register('/sw.js').catch(function () {});
+            });
           }
         } catch (e) {}
       })();

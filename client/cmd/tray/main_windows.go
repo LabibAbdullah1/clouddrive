@@ -24,6 +24,7 @@ import (
 	"clouddrive/client/internal/db"
 	"clouddrive/client/internal/mount"
 	"clouddrive/client/internal/syncer"
+	"clouddrive/client/internal/updater"
 	"clouddrive/client/internal/watcher"
 	"golang.org/x/sys/windows"
 )
@@ -68,6 +69,7 @@ const (
 	idOpenDrive  = 1007
 	idToggleMnt  = 1008
 	idSettings   = 1009
+	idCheckUpd   = 1010
 )
 
 var (
@@ -543,6 +545,7 @@ func (a *trayApp) showMenu() {
 	}
 	appendMenu(mfSeparator, 0, "")
 	appendMenu(mfString, idSettings, "Pengaturan Akun...")
+	appendMenu(mfString, idCheckUpd, "Cek Pembaruan...")
 	appendMenu(mfString, idOpenConfig, "Open Config")
 	appendMenu(mfString, idViewLog, "View Log")
 	appendMenu(mfSeparator, 0, "")
@@ -580,6 +583,23 @@ func (a *trayApp) showMenu() {
 	case idSettings:
 		st, _ := a.getStatus()
 		openSettingsWindow(a.configPath, a.cfg, "Status: "+st, false, a.applyNewCredentials)
+	case idCheckUpd:
+		go func() {
+			res, err := updater.CheckLatest(context.Background(), appVersion, updater.DefaultRepo)
+			a.statusMu.Lock()
+			a.authAlertShown = false
+			a.statusMu.Unlock()
+			if err != nil {
+				a.showAuthBalloon("CloudDrive Update", "Gagal memeriksa pembaruan: "+err.Error())
+				return
+			}
+			if res.HasUpdate && res.ReleaseURL != "" {
+				a.showAuthBalloon("Pembaruan tersedia: "+res.LatestVersion, "Membuka halaman rilis GitHub...")
+				_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", res.ReleaseURL).Start()
+			} else {
+				a.showAuthBalloon("CloudDrive", "Aplikasi sudah versi terbaru ("+appVersion+").")
+			}
+		}()
 	case idOpenConfig:
 		_ = exec.Command("notepad.exe", a.configPath).Start()
 	case idViewLog:

@@ -165,3 +165,39 @@ func (s *Store) GetShareDownloadCounts(ctx context.Context, userID string) (map[
 	}
 	return out, rows.Err()
 }
+
+func (s *Store) StarFile(ctx context.Context, userID, fileID string) error {
+	_, err := s.sql.ExecContext(ctx, `
+		INSERT INTO file_stars (user_id, file_id, created_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT(user_id, file_id) DO NOTHING
+	`, userID, fileID, nowRFC3339())
+	return err
+}
+
+func (s *Store) UnstarFile(ctx context.Context, userID, fileID string) error {
+	_, err := s.sql.ExecContext(ctx, `DELETE FROM file_stars WHERE user_id = ? AND file_id = ?`, userID, fileID)
+	return err
+}
+
+func (s *Store) ListStarredFileIDs(ctx context.Context, userID string) ([]string, error) {
+	rows, err := s.sql.QueryContext(ctx, `
+		SELECT s.file_id
+		FROM file_stars s
+		JOIN files f ON f.file_id = s.file_id
+		WHERE s.user_id = ? AND f.is_deleted = 0
+		ORDER BY s.created_at DESC
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err == nil {
+			out = append(out, id)
+		}
+	}
+	return out, rows.Err()
+}

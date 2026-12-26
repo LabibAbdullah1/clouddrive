@@ -17,6 +17,8 @@ export function FileTable({
   canEdit,
   canShare,
   selectedIds,
+  starredIds,
+  onToggleStar,
   onToggleSelect,
   onToggleSelectAll,
   onOpenFolder,
@@ -36,6 +38,8 @@ export function FileTable({
   canEdit: boolean;
   canShare: boolean;
   selectedIds?: Set<string>;
+  starredIds?: Set<string>;
+  onToggleStar?: (file: FileItem) => void;
   onToggleSelect?: (fileId: string) => void;
   onToggleSelectAll?: (fileIds: string[], checked: boolean) => void;
   onOpenFolder: (path: string) => void;
@@ -80,6 +84,12 @@ export function FileTable({
       { label: 'Buka', icon: <IconFile size={15} />, onSelect: () => onOpenFile(f) },
       { label: 'Download', icon: <IconDownload size={15} />, onSelect: () => onDownload(f) },
     ];
+    if (onToggleStar) {
+      items.push({
+        label: starredIds?.has(f.file_id) ? 'Hapus favorit' : 'Favoritkan',
+        onSelect: () => onToggleStar(f),
+      });
+    }
     if (canEdit && onRename) {
       items.push({ label: 'Ubah nama', icon: <IconEdit size={15} />, onSelect: () => onRename(f) });
     }

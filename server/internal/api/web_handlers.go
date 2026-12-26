@@ -71,7 +71,7 @@ func isSystemSecretPath(relPath string) bool {
 	norm := strings.ToLower(strings.ReplaceAll(relPath, `\`, `/`))
 	for _, seg := range strings.Split(norm, "/") {
 		switch seg {
-		case ".share_secret", ".chunks", ".trash", ".tmp",
+		case ".share_secret", ".chunks", ".trash", ".tmp", ".versions",
 			".syncignore",
 			"clouddrive.db", "clouddrive.db-wal", "clouddrive.db-shm",
 			"server.log":
@@ -171,6 +171,7 @@ func (s *Server) handleSaveFileContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.snapshotFileVersion(meta.FileID, meta.RelPath, meta.Version)
 	size, hashHex, err := s.store.WriteBlobStream(meta.RelPath, strings.NewReader(req.Content))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to save file", true)

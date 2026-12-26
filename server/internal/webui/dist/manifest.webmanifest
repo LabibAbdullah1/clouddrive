@@ -1,0 +1,17 @@
+{
+  "name": "CloudDrive",
+  "short_name": "CloudDrive",
+  "description": "Self-hosted personal cloud drive",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#0f52ba",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

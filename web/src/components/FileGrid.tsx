@@ -70,6 +70,8 @@ export function FileGrid({
   canEdit,
   canShare,
   selectedIds,
+  starredIds,
+  onToggleStar,
   loadThumbUrl,
   onToggleSelect,
   onOpenFolder,
@@ -89,6 +91,8 @@ export function FileGrid({
   canEdit: boolean;
   canShare: boolean;
   selectedIds?: Set<string>;
+  starredIds?: Set<string>;
+  onToggleStar?: (file: FileItem) => void;
   loadThumbUrl?: (file: FileItem) => Promise<string>;
   onToggleSelect?: (fileId: string) => void;
   onOpenFolder: (path: string) => void;
@@ -127,6 +131,12 @@ export function FileGrid({
       { label: 'Buka', icon: <IconFile size={15} />, onSelect: () => onOpenFile(f) },
       { label: 'Download', icon: <IconDownload size={15} />, onSelect: () => onDownload(f) },
     ];
+    if (onToggleStar) {
+      items.push({
+        label: starredIds?.has(f.file_id) ? 'Hapus favorit' : 'Favoritkan',
+        onSelect: () => onToggleStar(f),
+      });
+    }
     if (canEdit && onRename) {
       items.push({ label: 'Ubah nama', icon: <IconEdit size={15} />, onSelect: () => onRename(f) });
     }
