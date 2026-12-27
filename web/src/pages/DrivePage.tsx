@@ -893,61 +893,63 @@ export function DrivePage({
         onDismiss={(id) => setUploads((prev) => prev.filter((u) => u.id !== id))}
       />
 
-      <ClipboardBar
-        clipboard={clipboard}
-        currentFolder={cwd}
-        busy={pasteBusy}
-        onPaste={() => void handlePaste()}
-        onCancel={() => {
-          setClipboard(null);
-          setPasteError('');
-        }}
-      />
       {pasteError && (
         <p className="mb-3 mt-0 text-xs font-medium text-[var(--danger)]" role="alert">
           {pasteError}
         </p>
       )}
 
-      <BulkActionBar
-        count={totalSelectedCount}
-        fileCount={selectedFiles.length}
-        canEdit
-        busy={bulkBusy}
-        onClear={clearSelection}
-        onCut={() => {
-          setPasteError('');
-          setClipboard({
-            mode: 'cut',
-            files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
-            folders: selectedFolderList,
-          });
-          clearSelection();
-        }}
-        onCopy={() => {
-          setPasteError('');
-          setClipboard({
-            mode: 'copy',
-            files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
-            folders: selectedFolderList,
-          });
-          clearSelection();
-        }}
-        onDownload={async () => {
-          if (selectedFiles.length === 0) return;
-          if (selectedFiles.length === 1) {
-            await handleDownload(selectedFiles[0]);
-            return;
-          }
-          setBulkBusy(true);
-          try {
-            await downloadSelectedZip(selectedFiles.map((f) => f.file_id));
-          } finally {
-            setBulkBusy(false);
-          }
-        }}
-        onDelete={() => setBulkDeleting(true)}
-      />
+      <div className="pointer-events-none fixed bottom-6 left-1/2 z-40 hidden w-full max-w-[92vw] -translate-x-1/2 flex-col items-center gap-2 sm:flex">
+        <ClipboardBar
+          clipboard={clipboard}
+          currentFolder={cwd}
+          busy={pasteBusy}
+          onPaste={() => void handlePaste()}
+          onCancel={() => {
+            setClipboard(null);
+            setPasteError('');
+          }}
+        />
+        <BulkActionBar
+          count={totalSelectedCount}
+          fileCount={selectedFiles.length}
+          canEdit
+          busy={bulkBusy}
+          onClear={clearSelection}
+          onCut={() => {
+            setPasteError('');
+            setClipboard({
+              mode: 'cut',
+              files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
+              folders: selectedFolderList,
+            });
+            clearSelection();
+          }}
+          onCopy={() => {
+            setPasteError('');
+            setClipboard({
+              mode: 'copy',
+              files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
+              folders: selectedFolderList,
+            });
+            clearSelection();
+          }}
+          onDownload={async () => {
+            if (selectedFiles.length === 0) return;
+            if (selectedFiles.length === 1) {
+              await handleDownload(selectedFiles[0]);
+              return;
+            }
+            setBulkBusy(true);
+            try {
+              await downloadSelectedZip(selectedFiles.map((f) => f.file_id));
+            } finally {
+              setBulkBusy(false);
+            }
+          }}
+          onDelete={() => setBulkDeleting(true)}
+        />
+      </div>
 
       {loading && <LoadingState message="Memuat daftar file..." />}
       {!loading && error && <ErrorState message={error} onRetry={() => void onRefresh()} />}

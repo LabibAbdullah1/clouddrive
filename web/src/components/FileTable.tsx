@@ -15,6 +15,7 @@ import type { DirEntry, FileItem } from '../lib/types';
 import { useState } from 'react';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 import { FileTypeIcon, FolderTypeIcon } from './FileTypeIcon';
+import { useLongPressController } from '../lib/useLongPress';
 
 export const DRAG_ITEM_MIME = 'application/x-clouddrive-item';
 
@@ -85,6 +86,7 @@ export function FileTable({
   onDropMove?: (payload: DragMovePayload, destFolder: string) => void;
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const longPress = useLongPressController();
   const selectableFiles = entries.filter((e): e is Extract<DirEntry, { kind: 'file' }> => e.kind === 'file');
   const selectableFolderEntries = entries.filter((e): e is Extract<DirEntry, { kind: 'folder' }> => e.kind === 'folder');
   const selectableIds = selectableFiles.map((e) => e.file.file_id);
@@ -231,7 +233,7 @@ export function FileTable({
                       dropTarget === entry.path
                         ? 'bg-[var(--accent-soft)] ring-2 ring-inset ring-[var(--accent)]'
                         : isFolderSelected
-                          ? 'bg-[var(--accent-soft)]/55'
+                          ? 'bg-[var(--accent-soft)] ring-2 ring-inset ring-[var(--accent)]'
                           : 'hover:bg-[var(--surface-subtle)]'
                     }`}
                   >
@@ -240,6 +242,7 @@ export function FileTable({
                         {onToggleSelectFolder && (
                           <input
                             type="checkbox"
+                            className="h-4 w-4 rounded accent-[var(--accent)]"
                             checked={isFolderSelected}
                             aria-label={`Pilih folder ${entry.name}`}
                             onClick={(ev) => ev.stopPropagation()}
@@ -294,7 +297,7 @@ export function FileTable({
                   onDoubleClick={() => onOpenFile(f)}
                   className={`cursor-pointer select-none transition-colors ${
                     isSelected
-                      ? 'bg-[var(--accent-soft)]/55'
+                      ? 'bg-[var(--accent-soft)] ring-2 ring-inset ring-[var(--accent)]'
                       : isStar
                         ? 'bg-[var(--warn-soft)]/55 hover:bg-[var(--warn-soft)]'
                         : 'hover:bg-[var(--surface-subtle)]'
@@ -304,7 +307,7 @@ export function FileTable({
                     <td className="py-2.5 pl-4 pr-1">
                       <input
                         type="checkbox"
-                        className="h-4 w-4 rounded"
+                        className="h-4 w-4 rounded accent-[var(--accent)]"
                         checked={isSelected}
                         aria-label={`Pilih ${entry.name}`}
                         onClick={(ev) => ev.stopPropagation()}
@@ -340,29 +343,25 @@ export function FileTable({
       </div>
 
       {/* Mobile stacked rows */}
-      <ul className="m-0 divide-y divide-[var(--border)] p-0 list-none sm:hidden">
+      <ul className="m-0 flex list-none flex-col gap-1 bg-[var(--bg)] p-1 sm:hidden">
         {entries.map((entry) => {
           if (entry.kind === 'folder') {
             const isFolderSelected = Boolean(selectedFolders?.has(entry.path));
             return (
               <li
                 key={`m-dir:${entry.path}`}
+                {...(showCheckboxes && onToggleSelectFolder && !selectionMode
+                  ? longPress.bind(() => onToggleSelectFolder(entry.path), true)
+                  : {})}
                 onClick={() => {
+                  if (longPress.consumeFired()) return;
                   if (selectionMode) onToggleSelectFolder?.(entry.path);
                   else onOpenFolder(entry.path);
                 }}
-                className={`flex cursor-pointer select-none items-center gap-2 px-3 py-3 ${isFolderSelected ? 'bg-[var(--accent-soft)]/55' : ''}`}
+                className={`flex cursor-pointer select-none items-center gap-2 rounded-[var(--radius-sm)] px-3 py-3 transition-colors ${
+                  isFolderSelected ? 'bg-[var(--accent-soft)]' : 'bg-[var(--surface)]'
+                }`}
               >
-                {showCheckboxes && onToggleSelectFolder && (
-                  <input
-                    type="checkbox"
-                    className="shrink-0"
-                    checked={isFolderSelected}
-                    aria-label={`Pilih folder ${entry.name}`}
-                    onClick={(ev) => ev.stopPropagation()}
-                    onChange={() => onToggleSelectFolder(entry.path)}
-                  />
-                )}
                 <div className="flex min-w-0 flex-1 items-center gap-3 text-left">
                   <FolderTypeIcon variant="inline" />
                   <div className="min-w-0 flex-1">
@@ -374,7 +373,18 @@ export function FileTable({
                     </p>
                   </div>
                 </div>
-                {!selectionMode && (
+                {selectionMode && showCheckboxes && onToggleSelectFolder ? (
+                  <span className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center">
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5 rounded accent-[var(--accent)]"
+                      checked={isFolderSelected}
+                      aria-label={`Pilih folder ${entry.name}`}
+                      onClick={(ev) => ev.stopPropagation()}
+                      onChange={() => onToggleSelectFolder(entry.path)}
+                    />
+                  </span>
+                ) : (
                   <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
                 )}
               </li>
@@ -387,24 +397,18 @@ export function FileTable({
           return (
             <li
               key={`m-file:${f.file_id}`}
+              {...(showCheckboxes && !selectionMode
+                ? longPress.bind(() => onToggleSelect?.(f.file_id), true)
+                : {})}
               onClick={() => {
+                if (longPress.consumeFired()) return;
                 if (selectionMode) onToggleSelect?.(f.file_id);
                 else onOpenFile(f);
               }}
-              className={`flex cursor-pointer select-none items-center gap-2 px-3 py-3 ${
-                isSelected ? 'bg-[var(--accent-soft)]/55' : isStar ? 'bg-[var(--warn-soft)]/55' : ''
+              className={`flex cursor-pointer select-none items-center gap-2 rounded-[var(--radius-sm)] px-3 py-3 transition-colors ${
+                isSelected ? 'bg-[var(--accent-soft)]' : isStar ? 'bg-[var(--warn-soft)]/60' : 'bg-[var(--surface)]'
               }`}
             >
-              {showCheckboxes && (
-                <input
-                  type="checkbox"
-                  className="h-5 w-5 shrink-0 rounded"
-                  checked={isSelected}
-                  aria-label={`Pilih ${entry.name}`}
-                  onClick={(ev) => ev.stopPropagation()}
-                  onChange={() => onToggleSelect?.(f.file_id)}
-                />
-              )}
               <div className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
                 <FileTypeIcon fileName={entry.name} variant="inline" />
                 <div className="min-w-0 flex-1">
@@ -419,7 +423,18 @@ export function FileTable({
                   </p>
                 </div>
               </div>
-              {!selectionMode && (
+              {selectionMode && showCheckboxes ? (
+                <span className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 rounded accent-[var(--accent)]"
+                    checked={isSelected}
+                    aria-label={`Pilih ${entry.name}`}
+                    onClick={(ev) => ev.stopPropagation()}
+                    onChange={() => onToggleSelect?.(f.file_id)}
+                  />
+                </span>
+              ) : (
                 <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
               )}
             </li>

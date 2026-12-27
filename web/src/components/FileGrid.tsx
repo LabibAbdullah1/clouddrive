@@ -18,6 +18,7 @@ import type { DirEntry, FileItem } from '../lib/types';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 import { FileTypeIcon } from './FileTypeIcon';
 import { DRAG_ITEM_MIME, type DragMovePayload } from './FileTable';
+import { useLongPressController } from '../lib/useLongPress';
 
 function ImageThumbnail({
   file,
@@ -314,6 +315,7 @@ export function FileGrid({
   onDropMove?: (payload: DragMovePayload, destFolder: string) => void;
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const longPress = useLongPressController();
   const showCheckboxes = Boolean(selectedIds && onToggleSelect);
   const selectionMode = showCheckboxes && ((selectedIds?.size ?? 0) + (selectedFolders?.size ?? 0) > 0);
   const isDesktopPointer = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches;
@@ -384,8 +386,9 @@ export function FileGrid({
       {folderEntries.length > 0 && (
         <section aria-label="Daftar folder">
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] sm:gap-2.5">
-            {folderEntries.map((entry) => {
+            {folderEntries.map((entry, idx) => {
               const isFolderSelected = Boolean(selectedFolders?.has(entry.path));
+              const isOddLastMobile = folderEntries.length % 2 === 1 && idx === folderEntries.length - 1;
               return (
                 <div
                   key={`g-dir:${entry.path}`}
@@ -418,7 +421,11 @@ export function FileGrid({
                       // Ignore malformed drag payload.
                     }
                   }}
+                  {...(showCheckboxes && onToggleSelectFolder && !selectionMode
+                    ? longPress.bind(() => onToggleSelectFolder(entry.path), !isDesktopPointer())
+                    : {})}
                   onClick={(ev) => {
+                    if (longPress.consumeFired()) return;
                     if (!showCheckboxes) {
                       onOpenFolder(entry.path);
                       return;
@@ -436,11 +443,15 @@ export function FileGrid({
                   onDoubleClick={() => {
                     if (isDesktopPointer()) onOpenFolder(entry.path);
                   }}
-                  className={`surface-card flex cursor-pointer select-none flex-col gap-2 p-2.5 transition-colors sm:min-h-[52px] sm:flex-row sm:items-center sm:gap-2 sm:py-2 sm:pl-3 sm:pr-1.5 ${
+                  className={`surface-card flex cursor-pointer select-none gap-2 transition-colors sm:min-h-[52px] sm:flex-row sm:items-center sm:gap-2 sm:py-2 sm:pl-3 sm:pr-1.5 ${
+                    isOddLastMobile
+                      ? 'col-span-2 min-h-[52px] flex-row items-center py-2 pl-3 pr-1.5 sm:col-span-1'
+                      : 'flex-col p-2.5'
+                  } ${
                     dropTarget === entry.path
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
                       : isFolderSelected
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
                         : ''
                   }`}
                 >
@@ -449,7 +460,9 @@ export function FileGrid({
                     {showCheckboxes && onToggleSelectFolder && (
                       <input
                         type="checkbox"
-                        className="h-4 w-4 shrink-0 rounded"
+                        className={`h-4 w-4 shrink-0 rounded accent-[var(--accent)] ${
+                          selectionMode ? 'order-last ml-auto block h-5 w-5 sm:order-first sm:ml-0 sm:h-4 sm:w-4' : 'hidden sm:block'
+                        }`}
                         checked={isFolderSelected}
                         aria-label={`Pilih folder ${entry.name}`}
                         onClick={(ev) => ev.stopPropagation()}
@@ -472,13 +485,15 @@ export function FileGrid({
                     )}
                   </div>
 
-                  {/* Mobile large centered folder icon (Google Drive mobile grid style) */}
-                  <div
-                    aria-hidden="true"
-                    className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)]/45 text-[var(--accent)] sm:hidden"
-                  >
-                    <IconFolder size={52} fill="currentColor" fillOpacity={0.28} />
-                  </div>
+                  {/* Mobile large centered folder icon (hidden when odd last folder spans full width) */}
+                  {!isOddLastMobile && (
+                    <div
+                      aria-hidden="true"
+                      className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)]/45 text-[var(--accent)] sm:hidden"
+                    >
+                      <IconFolder size={52} fill="currentColor" fillOpacity={0.28} />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -508,7 +523,11 @@ export function FileGrid({
                     ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
                     ev.dataTransfer.effectAllowed = 'move';
                   }}
+                  {...(showCheckboxes && !selectionMode
+                    ? longPress.bind(() => onToggleSelect?.(f.file_id), !isDesktopPointer())
+                    : {})}
                   onClick={(ev) => {
+                    if (longPress.consumeFired()) return;
                     if (!showCheckboxes) {
                       onOpenFile(f);
                       return;
@@ -528,18 +547,20 @@ export function FileGrid({
                   }}
                   className={`surface-card flex cursor-pointer select-none flex-col gap-2 p-2.5 transition-colors sm:p-3 ${
                     isSelected
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
                       : isStar
                         ? 'border-[var(--warn)]/50 bg-[var(--warn-soft)]/45'
                         : ''
                   }`}
                 >
                   <div className="flex min-h-[28px] items-center justify-between gap-1">
-                    <div className="flex items-center gap-2">
+                    <div className={`flex items-center gap-2 ${selectionMode ? 'ml-auto sm:ml-0' : ''}`}>
                       {showCheckboxes && (
                         <input
                           type="checkbox"
-                          className="h-4 w-4 rounded"
+                          className={`rounded accent-[var(--accent)] ${
+                            selectionMode ? 'block h-5 w-5 sm:h-4 sm:w-4' : 'hidden h-4 w-4 sm:block'
+                          }`}
                           checked={isSelected}
                           aria-label={`Pilih ${entry.name}`}
                           onClick={(ev) => ev.stopPropagation()}
