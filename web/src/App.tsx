@@ -24,7 +24,9 @@ import type {
   ViewMode,
 } from './lib/types';
 import { AppShell } from './components/AppShell';
+import { GlobalUploadWidget } from './components/GlobalUploadWidget';
 import { ModalFrame } from './components/Modals';
+import { useUploadManager } from './lib/useUploadManager';
 import { AuditPage } from './pages/AuditPage';
 import { DrivePage } from './pages/DrivePage';
 import { LoginPage } from './pages/LoginPage';
@@ -231,6 +233,10 @@ export function App() {
     }
   }, []);
 
+  const uploadManager = useUploadManager(async () => {
+    await Promise.all([refreshFiles(), refreshTrash()]);
+  });
+
   useEffect(() => {
     if (window.__CLOUDDRIVE_SHARE__) return;
     if (!authed) return;
@@ -312,6 +318,7 @@ export function App() {
               await Promise.all([refreshFiles(), refreshTrash()]);
             }}
             onCreatedShare={refreshShares}
+            onUploadFiles={uploadManager.enqueueUploads}
           />
         )}
         {section === 'shared-with-me' && <SharedWithMePage />}
@@ -345,6 +352,11 @@ export function App() {
         )}
         {section === 'audit' && me?.role === 'superadmin' && <AuditPage />}
       </div>
+      <GlobalUploadWidget
+        items={uploadManager.uploads}
+        onDismiss={uploadManager.dismissUpload}
+        onClearFinished={uploadManager.clearFinished}
+      />
       {pwOpen && (
         <ModalFrame title="Ganti password" onClose={() => setPwOpen(false)}>
           <form

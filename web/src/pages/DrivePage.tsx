@@ -19,8 +19,6 @@ import {
   saveFileContent,
   starFile,
   unstarFile,
-  uploadFileResumable,
-  uploadWithProgress,
 } from '../lib/api';
 import {
   baseName,
@@ -38,7 +36,7 @@ import {
   IconRefresh,
   IconUpload,
 } from '../lib/icons';
-import type { DirEntry, FileItem, UploadProgressItem, ViewMode } from '../lib/types';
+import type { DirEntry, FileItem, ViewMode } from '../lib/types';
 import { BulkActionBar } from '../components/BulkActionBar';
 import { ClipboardBar, type ClipboardItem } from '../components/ClipboardBar';
 import { CommandPalette } from '../components/CommandPalette';
@@ -49,7 +47,6 @@ import { FileInfoModal } from '../components/FileInfoModal';
 import { DRAG_ITEM_MIME, FileTable, type DragMovePayload } from '../components/FileTable';
 import { ConfirmModal, CreateShareModal, MoveModal, PromptModal } from '../components/Modals';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
-import { UploadBanner } from '../components/UploadBanner';
 import { ViewerModal } from '../components/ViewerModal';
 
 function matchesFilter(f: FileItem, filter: TypeFilter, starredIds: Set<string>): boolean {
@@ -162,6 +159,7 @@ export function DrivePage({
   onChangeViewMode,
   onRefresh,
   onCreatedShare,
+  onUploadFiles,
 }: {
   files: FileItem[];
   loading: boolean;
@@ -170,6 +168,7 @@ export function DrivePage({
   onChangeViewMode: (mode: ViewMode) => void;
   onRefresh: () => Promise<void>;
   onCreatedShare: () => Promise<void>;
+  onUploadFiles: (fileList: FileList | File[], baseFolder: string) => void;
 }) {
   const [cwd, setCwd] = useState(() => {
     try {
@@ -180,7 +179,7 @@ export function DrivePage({
   });
   const [query, setQuery] = useState('');
   const [dragActive, setDragActive] = useState(false);
-  const [uploads, setUploads] = useState<UploadProgressItem[]>([]);
+  const dragDepthRef = useRef(0);
   const [viewing, setViewing] = useState<FileItem | null>(null);
   const [infoFile, setInfoFile] = useState<FileItem | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
@@ -468,131 +467,56 @@ export function DrivePage({
     return () => window.removeEventListener('paste', onPaste);
   });
 
-  useEffect(() => {
-    const hasUploading = uploads.some((u) => u.status === 'uploading');
-    if (!hasUploading) return;
-    const onBeforeUnload = (ev: BeforeUnloadEvent) => {
-      ev.preventDefault();
-      ev.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [uploads]);
-
   const handleUploadFiles = (fileList: FileList | File[]) => {
-    const arr = Array.from(fileList);
-    if (arr.length === 0) return;
-
-    const RESUMABLE_THRESHOLD = 8 * 1024 * 1024; // 8 MB
-
-    arr.forEach((file) => {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
-      const subDir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
-      const targetFolder = joinRelPath(cwd, subDir);
-
-      if (file.size > RESUMABLE_THRESHOLD) {
-        const { promise, abort } = uploadFileResumable(file, targetFolder, {
-          onProgress: (info) => {
-            setUploads((prev) =>
-              prev.map((u) =>
-                u.id === id
-                  ? {
-                      ...u,
-                      loaded: info.loaded,
-                      total: info.total,
-                      percent: info.percent,
-                      speedBps: info.speedBps,
-                      etaSeconds: info.etaSeconds,
-                      resumed: info.resumed,
-                    }
-                  : u,
-              ),
-            );
-          },
-        });
-        setUploads((prev) => [
-          { id, name: file.name, loaded: 0, total: file.size, percent: 0, status: 'uploading', abort },
-          ...prev,
-        ]);
-        promise
-          .then(async () => {
-            setUploads((prev) =>
-              prev.map((u) =>
-                u.id === id
-                  ? { ...u, status: 'done', percent: 100, speedBps: 0, etaSeconds: 0, abort: undefined }
-                  : u,
-              ),
-            );
-            await onRefresh();
-          })
-          .catch((err) => {
-            setUploads((prev) =>
-              prev.map((u) =>
-                u.id === id
-                  ? {
-                      ...u,
-                      status: 'error',
-                      error: err instanceof Error ? err.message : 'Upload gagal.',
-                      abort: undefined,
-                    }
-                  : u,
-              ),
-            );
-          });
-        return;
-      }
-
-      const fd = new FormData();
-      fd.append('folder', targetFolder);
-      fd.append('file', file);
-      const startedAt = Date.now();
-
-      const { promise, abort } = uploadWithProgress('/api/v1/files/upload', fd, {
-        auth: true,
-        onProgress: (loaded, total) => {
-          const percent = total > 0 ? Math.round((loaded / total) * 100) : 0;
-          const elapsedSec = Math.max(0.25, (Date.now() - startedAt) / 1000);
-          const speedBps = loaded / elapsedSec;
-          const etaSeconds = speedBps > 0 ? Math.ceil(Math.max(0, total - loaded) / speedBps) : 0;
-          setUploads((prev) =>
-            prev.map((u) =>
-              u.id === id ? { ...u, loaded, total, percent, speedBps, etaSeconds } : u,
-            ),
-          );
-        },
-      });
-
-      setUploads((prev) => [
-        { id, name: file.name, loaded: 0, total: file.size, percent: 0, status: 'uploading', abort },
-        ...prev,
-      ]);
-
-      promise
-        .then(async () => {
-          setUploads((prev) =>
-            prev.map((u) =>
-              u.id === id ? { ...u, status: 'done', percent: 100, abort: undefined } : u,
-            ),
-          );
-          await onRefresh();
-        })
-        .catch((err) => {
-          setUploads((prev) =>
-            prev.map((u) =>
-              u.id === id
-                ? {
-                    ...u,
-                    status: 'error',
-                    error: err instanceof Error ? err.message : 'Upload gagal.',
-                    abort: undefined,
-                  }
-                : u,
-            ),
-          );
-        });
-    });
+    onUploadFiles(fileList, cwd);
   };
+
+  useEffect(() => {
+    const isExternalFileDrag = (ev: DragEvent) => {
+      const types = Array.from(ev.dataTransfer?.types || []);
+      return types.includes('Files') && !types.includes(DRAG_ITEM_MIME);
+    };
+
+    const onDragEnter = (ev: DragEvent) => {
+      if (!isExternalFileDrag(ev)) return;
+      ev.preventDefault();
+      dragDepthRef.current += 1;
+      setDragActive(true);
+    };
+
+    const onDragOver = (ev: DragEvent) => {
+      if (!isExternalFileDrag(ev)) return;
+      ev.preventDefault();
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+    };
+
+    const onDragLeave = (ev: DragEvent) => {
+      if (!isExternalFileDrag(ev)) return;
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) setDragActive(false);
+    };
+
+    const onDrop = (ev: DragEvent) => {
+      if (!isExternalFileDrag(ev)) return;
+      ev.preventDefault();
+      dragDepthRef.current = 0;
+      setDragActive(false);
+      if (ev.dataTransfer?.files?.length) {
+        onUploadFiles(ev.dataTransfer.files, cwd);
+      }
+    };
+
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [cwd, onUploadFiles]);
 
   const handleDownload = async (file: FileItem) => {
     const url = await fetchAuthenticatedBlobUrl(adminDownloadUrl(file.file_id, false));
@@ -606,20 +530,7 @@ export function DrivePage({
   };
 
   return (
-    <div
-      onDragOver={(ev) => {
-        ev.preventDefault();
-        setDragActive(true);
-      }}
-      onDragLeave={(ev) => {
-        if (ev.currentTarget === ev.target) setDragActive(false);
-      }}
-      onDrop={(ev) => {
-        ev.preventDefault();
-        setDragActive(false);
-        if (ev.dataTransfer.files?.length) handleUploadFiles(ev.dataTransfer.files);
-      }}
-    >
+    <div>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="m-0 text-xl font-semibold tracking-tight">File saya</h1>
@@ -883,15 +794,25 @@ export function DrivePage({
       </div>
 
       {dragActive && (
-        <div className="mb-4 rounded-[var(--radius-md)] border-2 border-dashed border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-6 text-center text-sm font-medium text-[var(--accent)]">
-          Lepas file di sini untuk mengunggah ke {cwd || 'Root'}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[55] flex items-center justify-center bg-[var(--accent-soft)]/75 p-4 backdrop-blur-[2px]"
+        >
+          <div className="flex h-full w-full flex-col items-center justify-center gap-3 rounded-[var(--radius-lg)] border-4 border-dashed border-[var(--accent)] px-6 text-center">
+            <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent)] text-[var(--accent-text)] shadow-[var(--shadow-overlay)]">
+              <IconUpload size={28} />
+            </span>
+            <div>
+              <p className="m-0 text-lg font-semibold text-[var(--text)]">
+                Lepas file di mana saja
+              </p>
+              <p className="mt-1 mb-0 text-sm text-[var(--text-muted)]">
+                Akan diunggah ke folder: <strong className="text-[var(--text)]">{cwd || 'Root'}</strong>
+              </p>
+            </div>
+          </div>
         </div>
       )}
-
-      <UploadBanner
-        items={uploads}
-        onDismiss={(id) => setUploads((prev) => prev.filter((u) => u.id !== id))}
-      />
 
       {pasteError && (
         <p className="mb-3 mt-0 text-xs font-medium text-[var(--danger)]" role="alert">
