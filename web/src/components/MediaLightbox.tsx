@@ -204,8 +204,12 @@ export function MediaLightbox({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        onClick={() => {
-          if (kind === 'image') setChromeVisible((v) => !v);
+        onClick={(ev) => {
+          if (kind === 'image') {
+            setChromeVisible((v) => !v);
+          } else if (ev.target === ev.currentTarget) {
+            setChromeVisible((v) => !v);
+          }
         }}
       >
         {kind === 'image' ? (
@@ -226,6 +230,9 @@ export function MediaLightbox({
             controls
             playsInline
             preload="metadata"
+            onPlay={() => setChromeVisible(false)}
+            onPause={() => setChromeVisible(true)}
+            onEnded={() => setChromeVisible(true)}
             style={{
               transform: dragX !== 0 ? `translateX(${dragX}px)` : undefined,
               transition: dragX === 0 ? 'transform 180ms ease-out' : 'none',
@@ -235,8 +242,8 @@ export function MediaLightbox({
         )}
       </div>
 
-      {/* Desktop / optional tap navigation arrows */}
-      {chromeVisible && onPrev && (
+      {/* Desktop navigation arrows (hidden on mobile & auto-fade with chromeVisible) */}
+      {onPrev && (
         <button
           type="button"
           onClick={(ev) => {
@@ -244,12 +251,14 @@ export function MediaLightbox({
             onPrev();
           }}
           aria-label="Media sebelumnya"
-          className="absolute top-1/2 left-3 z-20 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/80"
+          className={`hidden sm:inline-flex absolute top-1/2 left-3 z-20 h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white transition-opacity duration-150 hover:bg-black/80 ${
+            chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+          }`}
         >
           <IconChevronRight size={22} className="rotate-180" />
         </button>
       )}
-      {chromeVisible && onNext && (
+      {onNext && (
         <button
           type="button"
           onClick={(ev) => {
@@ -257,10 +266,49 @@ export function MediaLightbox({
             onNext();
           }}
           aria-label="Media berikutnya"
-          className="absolute top-1/2 right-3 z-20 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/80"
+          className={`hidden sm:inline-flex absolute top-1/2 right-3 z-20 h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white transition-opacity duration-150 hover:bg-black/80 ${
+            chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+          }`}
         >
           <IconChevronRight size={22} />
         </button>
+      )}
+
+      {/* Mobile bottom nav bar (outside media frame, auto-hides with chromeVisible) */}
+      {(onPrev || onNext) && (
+        <div
+          className={`sm:hidden absolute inset-x-0 bottom-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-t from-black/80 to-transparent px-4 pt-6 pb-4 transition-opacity duration-150 ${
+            chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              onPrev?.();
+            }}
+            disabled={!onPrev}
+            className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-white/10 px-3 text-xs font-medium text-white backdrop-blur-[2px] hover:bg-white/20 disabled:opacity-35"
+          >
+            <IconChevronRight size={15} className="rotate-180" />
+            <span>Sebelumnya</span>
+          </button>
+          {galleryLabel && (
+            <span className="tabular-nums text-xs text-white/80">{galleryLabel}</span>
+          )}
+          <button
+            type="button"
+            onClick={(ev) => {
+              ev.stopPropagation();
+              onNext?.();
+            }}
+            disabled={!onNext}
+            className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-white/10 px-3 text-xs font-medium text-white backdrop-blur-[2px] hover:bg-white/20 disabled:opacity-35"
+          >
+            <span>Berikutnya</span>
+            <IconChevronRight size={15} />
+          </button>
+        </div>
       )}
     </div>
   );
