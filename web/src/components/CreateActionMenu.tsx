@@ -32,7 +32,7 @@ export interface FabClipboardActions {
 
 export function CreateActionMenu({
   onUploadFile,
-  onUploadFolder,
+  onUploadFolder: _onUploadFolder,
   onNewFolder,
   onNewFile,
   hasBottomNav = false,
@@ -87,10 +87,7 @@ export function CreateActionMenu({
   }, [selectionActive, clipboardActive]);
 
   const createActions = [
-    { key: 'upload-file', label: 'Upload file', icon: IconUpload, group: 'upload', danger: false, run: onUploadFile },
-    ...(onUploadFolder
-      ? [{ key: 'upload-folder', label: 'Upload folder', icon: IconFolder, group: 'upload', danger: false, run: onUploadFolder }]
-      : []),
+    { key: 'upload-file', label: 'Upload', icon: IconUpload, group: 'upload', danger: false, run: onUploadFile },
     { key: 'new-folder', label: 'Folder baru', icon: IconFolder, group: 'create', danger: false, run: onNewFolder },
     { key: 'new-file', label: 'File baru', icon: IconFile, group: 'create', danger: false, run: onNewFile },
   ];

@@ -804,13 +804,11 @@ export function DrivePage({
               onChange={setTypeFilter}
               ariaLabel="Filter tipe file"
               options={[
-                { value: 'all', label: 'Semua tipe' },
+                { value: 'all', label: 'Semua' },
                 { value: 'starred', label: 'Favorit' },
-                { value: 'recent', label: 'Terbaru (20)' },
                 { value: 'image', label: 'Gambar' },
-                { value: 'doc', label: 'Dokumen' },
                 { value: 'video', label: 'Video' },
-                { value: 'audio', label: 'Audio' },
+                { value: 'doc', label: 'Dokumen' },
               ]}
             />
             <CustomSelect<SortKey>
@@ -1042,6 +1040,8 @@ export function DrivePage({
           selectedFolders={selectedFolders}
           loadThumbUrl={(f) => fetchAuthenticatedBlobUrl(adminDownloadUrl(f.file_id, true))}
           loadVideoThumbUrl={(f) => fetchMediaStreamUrl(f.file_id)}
+          loadTextPreview={(f) => fetchAuthenticatedText(adminDownloadUrl(f.file_id, true))}
+          loadDocxPreview={(f) => fetchDocxPreview(f.file_id)}
           onToggleSelect={toggleSelect}
           onToggleSelectFolder={toggleSelectFolder}
           onOpenFolder={changeCwd}

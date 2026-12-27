@@ -17,11 +17,18 @@ export function ActionMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [openUp, setOpenUp] = useState(false);
+  const [dragY, setDragY] = useState(0);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const btnRef = useRef<HTMLButtonElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setDragY(0);
+      touchStartYRef.current = null;
+      return;
+    }
     if (btnRef.current) {
       const rect = btnRef.current.getBoundingClientRect();
       const estHeight = Math.min(items.length * 38 + 16, 340);
@@ -80,12 +87,41 @@ export function ActionMenu({
             }}
           />
           <div
+            ref={sheetRef}
             role="menu"
             aria-label={label}
-            className="safe-pb fixed inset-x-0 bottom-0 z-50 max-h-[75dvh] overflow-y-auto rounded-t-[var(--radius-lg)] border-t border-[var(--border)] bg-[var(--surface)] py-2 shadow-[var(--shadow-overlay)] sm:hidden"
+            style={{
+              transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+              transition: dragY === 0 && touchStartYRef.current === null ? 'transform 180ms ease-out' : 'none',
+            }}
+            onTouchStart={(ev) => {
+              if (ev.touches.length !== 1) return;
+              if (sheetRef.current && sheetRef.current.scrollTop > 0) return;
+              touchStartYRef.current = ev.touches[0].clientY;
+            }}
+            onTouchMove={(ev) => {
+              if (touchStartYRef.current === null || ev.touches.length !== 1) return;
+              const dy = ev.touches[0].clientY - touchStartYRef.current;
+              if (dy > 0) {
+                setDragY(dy);
+              }
+            }}
+            onTouchEnd={() => {
+              if (touchStartYRef.current === null) return;
+              const shouldClose = dragY >= 72;
+              touchStartYRef.current = null;
+              setDragY(0);
+              if (shouldClose) setOpen(false);
+            }}
+            onTouchCancel={() => {
+              touchStartYRef.current = null;
+              setDragY(0);
+            }}
+            className="safe-pb sheet-up fixed inset-x-0 bottom-0 z-50 max-h-[75dvh] overflow-y-auto rounded-t-[var(--radius-lg)] border-t border-[var(--border)] bg-[var(--surface)] pb-2 pt-1.5 shadow-[var(--shadow-overlay)] sm:hidden"
             onClick={(ev) => ev.stopPropagation()}
           >
-            <div className="border-b border-[var(--border)] px-4 pb-2 pt-1 text-left text-xs font-medium text-[var(--text-muted)]">
+            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--border)]" aria-hidden="true" />
+            <div className="border-b border-[var(--border)] px-4 pb-2 pt-0.5 text-left text-xs font-medium text-[var(--text-muted)]">
               <span className="line-clamp-1">{label}</span>
             </div>
             {items.map((item) => (

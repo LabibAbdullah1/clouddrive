@@ -532,6 +532,15 @@ export function SharePortalPage({
                     ? shareUrl(cfg, '/download', { file_id: f.file_id, inline: '1' })
                     : shareUrl(cfg, '/download', { inline: '1' })
                 }
+                loadTextPreview={async (f) => {
+                  const url = isFolder
+                    ? shareUrl(cfg, '/download', { file_id: f.file_id, inline: '1' })
+                    : shareUrl(cfg, '/download', { inline: '1' });
+                  const resp = await fetch(url, { cache: 'no-store' });
+                  if (!resp.ok) throw new Error('Gagal memuat preview');
+                  return resp.text();
+                }}
+                loadDocxPreview={(f) => shareFetchDocxPreview(cfg, isFolder ? f.file_id : undefined)}
                 onOpenFolder={(fp) => changeCwd(fp)}
                 onOpenFile={setViewing}
                 onDownload={downloadFile}

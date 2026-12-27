@@ -77,21 +77,17 @@ export type SortKey = 'type-asc' | 'name-asc' | 'name-desc' | 'size-desc' | 'siz
 export type TypeFilter = 'all' | 'starred' | 'recent' | 'image' | 'doc' | 'video' | 'audio';
 
 export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
-  { value: 'type-asc', label: 'Tipe (Folder, 0-9 A-Z)' },
-  { value: 'name-asc', label: 'Nama 0-9 A-Z' },
-  { value: 'name-desc', label: 'Nama Z-A 9-0' },
+  { value: 'type-asc', label: 'Tipe & Nama' },
+  { value: 'date-desc', label: 'Terbaru' },
   { value: 'size-desc', label: 'Terbesar' },
   { value: 'size-asc', label: 'Terkecil' },
-  { value: 'date-desc', label: 'Terbaru' },
-  { value: 'date-asc', label: 'Terlama' },
 ];
 
 export const SHARE_FILTER_OPTIONS: { value: TypeFilter; label: string }[] = [
-  { value: 'all', label: 'Semua tipe' },
+  { value: 'all', label: 'Semua' },
   { value: 'image', label: 'Gambar' },
-  { value: 'doc', label: 'Dokumen' },
   { value: 'video', label: 'Video' },
-  { value: 'audio', label: 'Audio' },
+  { value: 'doc', label: 'Dokumen' },
 ];
 
 export function naturalCompare(a: string, b: string): number {

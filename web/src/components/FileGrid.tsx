@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { formatBytes, previewKind } from '../lib/format';
+import { useEffect, useRef, useState } from 'react';
+import { fileExtension, formatBytes, previewKind } from '../lib/format';
 import {
   IconCopy,
   IconDownload,
@@ -129,6 +129,125 @@ function VideoThumbnail({
   );
 }
 
+const TEXT_PREVIEW_CACHE = new Map<string, string>();
+const MAX_TEXT_PREVIEW_BYTES = 256 * 1024;
+const MONO_PREVIEW_EXT = new Set([
+  'js', 'ts', 'tsx', 'jsx', 'go', 'py', 'php', 'sql', 'json', 'yaml', 'yml',
+  'html', 'htm', 'css', 'xml', 'sh', 'ps1', 'bat', 'env', 'ini', 'conf', 'csv',
+]);
+
+function TextThumbnail({
+  file,
+  loader,
+}: {
+  file: FileItem;
+  loader: (file: FileItem) => Promise<string>;
+}) {
+  const cacheKey = `${file.file_id}:${file.version}`;
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [inView, setInView] = useState(() => TEXT_PREVIEW_CACHE.has(cacheKey));
+  const [snippet, setSnippet] = useState<string | null>(() =>
+    TEXT_PREVIEW_CACHE.has(cacheKey) ? TEXT_PREVIEW_CACHE.get(cacheKey)! : null,
+  );
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (TEXT_PREVIEW_CACHE.has(cacheKey)) {
+      setSnippet(TEXT_PREVIEW_CACHE.get(cacheKey)!);
+      setFailed(false);
+      setInView(true);
+      return;
+    }
+    setSnippet(null);
+    setFailed(false);
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setInView(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '120px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [cacheKey]);
+
+  useEffect(() => {
+    if (!inView || snippet !== null || failed) return;
+    if (file.size_bytes > MAX_TEXT_PREVIEW_BYTES) {
+      setFailed(true);
+      return;
+    }
+    let active = true;
+    loader(file)
+      .then((raw) => {
+        if (!active) return;
+        const clean = raw.replace(/\r\n/g, '\n').trim().slice(0, 420);
+        TEXT_PREVIEW_CACHE.set(cacheKey, clean);
+        setSnippet(clean);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [inView, cacheKey, failed, snippet]);
+
+  const ext = fileExtension(file.rel_path).toUpperCase();
+  const isMono = MONO_PREVIEW_EXT.has(fileExtension(file.rel_path));
+
+  if (failed) {
+    return (
+      <div className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)]">
+        <FileTypeIcon fileName={file.rel_path} variant="tile" />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative aspect-[16/10] w-full overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] p-2 text-left"
+    >
+      {snippet === null ? (
+        <div className="flex h-full flex-col justify-center gap-1.5" aria-hidden="true">
+          <div className="h-2 w-4/5 rounded bg-[var(--surface-subtle)]" />
+          <div className="h-2 w-full rounded bg-[var(--surface-subtle)]" />
+          <div className="h-2 w-3/5 rounded bg-[var(--surface-subtle)]" />
+        </div>
+      ) : snippet.length === 0 ? (
+        <div className="flex h-full items-center justify-center text-[11px] text-[var(--text-muted)]">
+          File kosong
+        </div>
+      ) : (
+        <pre
+          className={`m-0 line-clamp-6 whitespace-pre-wrap break-words text-[10px] leading-[1.35] text-[var(--text-muted)] ${
+            isMono ? 'font-mono' : 'font-sans'
+          }`}
+        >
+          {snippet}
+        </pre>
+      )}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[var(--surface)] to-transparent"
+      />
+      {ext && (
+        <span className="pointer-events-none absolute right-1.5 bottom-1.5 rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-[var(--text-muted)] border border-[var(--border)]">
+          {ext}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function FileGrid({
   entries,
   canEdit,
@@ -139,6 +258,8 @@ export function FileGrid({
   onToggleStar,
   loadThumbUrl,
   loadVideoThumbUrl,
+  loadTextPreview,
+  loadDocxPreview,
   onToggleSelect,
   onToggleSelectFolder,
   onOpenFolder,
@@ -167,6 +288,8 @@ export function FileGrid({
   onToggleStar?: (file: FileItem) => void;
   loadThumbUrl?: (file: FileItem) => Promise<string>;
   loadVideoThumbUrl?: (file: FileItem) => Promise<string>;
+  loadTextPreview?: (file: FileItem) => Promise<string>;
+  loadDocxPreview?: (file: FileItem) => Promise<string>;
   onToggleSelect?: (fileId: string) => void;
   onToggleSelectFolder?: (folderPath: string) => void;
   onOpenFolder: (path: string) => void;
@@ -247,153 +370,181 @@ export function FileGrid({
     return items;
   };
 
-  return (
-    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))] sm:gap-3">
-      {entries.map((entry) => {
-        if (entry.kind === 'folder') {
-          const isFolderSelected = Boolean(selectedFolders?.has(entry.path));
-          return (
-            <div
-              key={`g-dir:${entry.path}`}
-              draggable={Boolean(canEdit && onDropMove)}
-              onDragStart={(ev) => {
-                if (!onDropMove) return;
-                const payload: DragMovePayload = { kind: 'folder', path: entry.path };
-                ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
-                ev.dataTransfer.effectAllowed = 'move';
-              }}
-              onDragOver={(ev) => {
-                if (!onDropMove || !ev.dataTransfer.types.includes(DRAG_ITEM_MIME)) return;
-                ev.preventDefault();
-                ev.stopPropagation();
-                ev.dataTransfer.dropEffect = 'move';
-                setDropTarget(entry.path);
-              }}
-              onDragLeave={() => {
-                setDropTarget((cur) => (cur === entry.path ? null : cur));
-              }}
-              onDrop={(ev) => {
-                const raw = ev.dataTransfer.getData(DRAG_ITEM_MIME);
-                if (!raw || !onDropMove) return;
-                ev.preventDefault();
-                ev.stopPropagation();
-                setDropTarget(null);
-                try {
-                  onDropMove(JSON.parse(raw) as DragMovePayload, entry.path);
-                } catch {
-                  // Ignore malformed drag payload.
-                }
-              }}
-              className={`surface-card flex flex-col gap-2 p-2.5 transition-colors sm:p-3 ${
-                dropTarget === entry.path
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
-                  : isFolderSelected
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
-                    : ''
-              }`}
-            >
-              <div className="flex min-h-[28px] items-center justify-between gap-1">
-                <div className="flex items-center gap-2">
-                  {showCheckboxes && onToggleSelectFolder && (
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 rounded"
-                      checked={isFolderSelected}
-                      aria-label={`Pilih folder ${entry.name}`}
-                      onChange={() => onToggleSelectFolder(entry.path)}
-                    />
-                  )}
-                </div>
-                <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
-              </div>
-              <button
-                type="button"
-                onClick={() => onOpenFolder(entry.path)}
-                className="flex min-w-0 flex-1 flex-col items-start gap-2 text-left"
-              >
-                <div className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)]/60 text-[var(--accent)]">
-                  <IconFolder size={30} />
-                </div>
-                <div className="min-w-0 w-full">
-                  <span className="line-clamp-2 block w-full break-words text-[13px] font-semibold text-[var(--text)] sm:text-sm">
-                    {entry.name}
-                  </span>
-                  <span className="tabular-nums text-[11px] text-[var(--text-muted)] sm:text-xs">
-                    {entry.count} item · {formatBytes(entry.sizeBytes)}
-                  </span>
-                </div>
-              </button>
-            </div>
-          );
-        }
+  const folderEntries = entries.filter((e): e is Extract<DirEntry, { kind: 'folder' }> => e.kind === 'folder');
+  const fileEntries = entries.filter((e): e is Extract<DirEntry, { kind: 'file' }> => e.kind === 'file');
 
-        const f = entry.file;
-        const isSelected = Boolean(selectedIds?.has(f.file_id));
-        const isStar = Boolean(starredIds?.has(f.file_id));
-        const kind = previewKind(f.rel_path);
-        const isImage = Boolean(loadThumbUrl) && kind === 'image';
-        const isVideo = Boolean(loadVideoThumbUrl) && kind === 'video';
-        return (
-          <div
-            key={`g-file:${f.file_id}`}
-            draggable={Boolean(canEdit && onDropMove)}
-            onDragStart={(ev) => {
-              if (!onDropMove) return;
-              const payload: DragMovePayload = { kind: 'file', id: f.file_id, path: f.rel_path, version: f.version };
-              ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
-              ev.dataTransfer.effectAllowed = 'move';
-            }}
-            className={`surface-card flex flex-col gap-2 p-2.5 transition-colors sm:p-3 ${
-              isSelected
-                ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
-                : isStar
-                  ? 'border-[var(--warn)]/50 bg-[var(--warn-soft)]/45'
-                  : ''
-            }`}
-          >
-            <div className="flex min-h-[28px] items-center justify-between gap-1">
-              <div className="flex items-center gap-2">
-                {showCheckboxes && (
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 rounded"
-                    checked={isSelected}
-                    aria-label={`Pilih ${entry.name}`}
-                    onChange={() => onToggleSelect?.(f.file_id)}
-                  />
-                )}
-              </div>
-              <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
-            </div>
-            <button
-              type="button"
-              onClick={() => onOpenFile(f)}
-              className="flex min-w-0 flex-1 flex-col items-start gap-2 text-left"
-            >
-              {isImage && loadThumbUrl ? (
-                <ImageThumbnail file={f} loadThumbUrl={loadThumbUrl} />
-              ) : isVideo && loadVideoThumbUrl ? (
-                <VideoThumbnail file={f} loadVideoThumbUrl={loadVideoThumbUrl} />
-              ) : (
-                <div className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)]">
-                  <FileTypeIcon fileName={entry.name} variant="tile" />
+  return (
+    <div className="flex flex-col gap-4">
+      {folderEntries.length > 0 && (
+        <section aria-label="Daftar folder">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] sm:gap-2.5">
+            {folderEntries.map((entry) => {
+              const isFolderSelected = Boolean(selectedFolders?.has(entry.path));
+              return (
+                <div
+                  key={`g-dir:${entry.path}`}
+                  draggable={Boolean(canEdit && onDropMove)}
+                  onDragStart={(ev) => {
+                    if (!onDropMove) return;
+                    const payload: DragMovePayload = { kind: 'folder', path: entry.path };
+                    ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
+                    ev.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragOver={(ev) => {
+                    if (!onDropMove || !ev.dataTransfer.types.includes(DRAG_ITEM_MIME)) return;
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    ev.dataTransfer.dropEffect = 'move';
+                    setDropTarget(entry.path);
+                  }}
+                  onDragLeave={() => {
+                    setDropTarget((cur) => (cur === entry.path ? null : cur));
+                  }}
+                  onDrop={(ev) => {
+                    const raw = ev.dataTransfer.getData(DRAG_ITEM_MIME);
+                    if (!raw || !onDropMove) return;
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    setDropTarget(null);
+                    try {
+                      onDropMove(JSON.parse(raw) as DragMovePayload, entry.path);
+                    } catch {
+                      // Ignore malformed drag payload.
+                    }
+                  }}
+                  className={`surface-card flex flex-col gap-2 p-2.5 transition-colors sm:min-h-[52px] sm:flex-row sm:items-center sm:gap-2 sm:py-2 sm:pl-3 sm:pr-1.5 ${
+                    dropTarget === entry.path
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
+                      : isFolderSelected
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
+                        : ''
+                  }`}
+                >
+                  {/* Mobile header / Desktop inline row */}
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    {showCheckboxes && onToggleSelectFolder && (
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 shrink-0 rounded"
+                        checked={isFolderSelected}
+                        aria-label={`Pilih folder ${entry.name}`}
+                        onChange={() => onToggleSelectFolder(entry.path)}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenFolder(entry.path)}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      <IconFolder
+                        size={19}
+                        className="shrink-0 text-[var(--accent)]"
+                        fill="currentColor"
+                        fillOpacity={0.22}
+                      />
+                      <span className="truncate text-[13px] font-semibold text-[var(--text)] sm:text-sm">
+                        {entry.name}
+                      </span>
+                    </button>
+                    <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
+                  </div>
+
+                  {/* Mobile large centered folder icon (Google Drive mobile grid style) */}
+                  <button
+                    type="button"
+                    onClick={() => onOpenFolder(entry.path)}
+                    aria-label={`Buka folder ${entry.name}`}
+                    className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)]/45 text-[var(--accent)] sm:hidden"
+                  >
+                    <IconFolder size={52} fill="currentColor" fillOpacity={0.28} />
+                  </button>
                 </div>
-              )}
-              <div className="min-w-0 w-full">
-                <span className="line-clamp-2 block w-full break-words text-[13px] font-medium text-[var(--text)] sm:text-sm">
-                  {entry.name}
-                </span>
-                <span className="flex items-center gap-1 tabular-nums text-[11px] text-[var(--text-muted)] sm:text-xs">
-                  <span>{formatBytes(f.size_bytes)}</span>
-                  {starredIds?.has(f.file_id) && (
-                    <IconStar size={12} filled className="shrink-0 text-[var(--warn)]" />
-                  )}
-                </span>
-              </div>
-            </button>
+              );
+            })}
           </div>
-        );
-      })}
+        </section>
+      )}
+
+      {fileEntries.length > 0 && (
+        <section aria-label="Daftar file">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))] sm:gap-3">
+            {fileEntries.map((entry) => {
+              const f = entry.file;
+              const isSelected = Boolean(selectedIds?.has(f.file_id));
+              const isStar = Boolean(starredIds?.has(f.file_id));
+              const kind = previewKind(f.rel_path);
+              const isImage = Boolean(loadThumbUrl) && kind === 'image';
+              const isVideo = Boolean(loadVideoThumbUrl) && kind === 'video';
+              const isTextPreview = Boolean(loadTextPreview) && kind === 'text';
+              const isDocxPreview = Boolean(loadDocxPreview) && kind === 'docx';
+              return (
+                <div
+                  key={`g-file:${f.file_id}`}
+                  draggable={Boolean(canEdit && onDropMove)}
+                  onDragStart={(ev) => {
+                    if (!onDropMove) return;
+                    const payload: DragMovePayload = { kind: 'file', id: f.file_id, path: f.rel_path, version: f.version };
+                    ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
+                    ev.dataTransfer.effectAllowed = 'move';
+                  }}
+                  className={`surface-card flex flex-col gap-2 p-2.5 transition-colors sm:p-3 ${
+                    isSelected
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
+                      : isStar
+                        ? 'border-[var(--warn)]/50 bg-[var(--warn-soft)]/45'
+                        : ''
+                  }`}
+                >
+                  <div className="flex min-h-[28px] items-center justify-between gap-1">
+                    <div className="flex items-center gap-2">
+                      {showCheckboxes && (
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded"
+                          checked={isSelected}
+                          aria-label={`Pilih ${entry.name}`}
+                          onChange={() => onToggleSelect?.(f.file_id)}
+                        />
+                      )}
+                    </div>
+                    <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenFile(f)}
+                    className="flex min-w-0 flex-1 flex-col items-start gap-2 text-left"
+                  >
+                    {isImage && loadThumbUrl ? (
+                      <ImageThumbnail file={f} loadThumbUrl={loadThumbUrl} />
+                    ) : isVideo && loadVideoThumbUrl ? (
+                      <VideoThumbnail file={f} loadVideoThumbUrl={loadVideoThumbUrl} />
+                    ) : isTextPreview && loadTextPreview ? (
+                      <TextThumbnail file={f} loader={loadTextPreview} />
+                    ) : isDocxPreview && loadDocxPreview ? (
+                      <TextThumbnail file={f} loader={loadDocxPreview} />
+                    ) : (
+                      <div className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)]">
+                        <FileTypeIcon fileName={entry.name} variant="tile" />
+                      </div>
+                    )}
+                    <div className="min-w-0 w-full">
+                      <span className="line-clamp-2 block w-full break-words text-[13px] font-medium text-[var(--text)] sm:text-sm">
+                        {entry.name}
+                      </span>
+                      <span className="flex items-center gap-1 tabular-nums text-[11px] text-[var(--text-muted)] sm:text-xs">
+                        <span>{formatBytes(f.size_bytes)}</span>
+                        {starredIds?.has(f.file_id) && (
+                          <IconStar size={12} filled className="shrink-0 text-[var(--warn)]" />
+                        )}
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
