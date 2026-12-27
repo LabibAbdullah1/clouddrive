@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { IconClose, IconCopy } from '../lib/icons';
 
 // Compact pure-TypeScript QR Code generator (Byte mode, ECC Level L, Versions 1-10)
 // so share links stay private and never hit third-party QR APIs.
@@ -253,7 +254,15 @@ function bchVersion(ver: number): number {
   return (ver << 12) | d;
 }
 
-export function QrCode({ value, size = 168 }: { value: string; size?: number }) {
+export function QrCode({
+  value,
+  size = 168,
+  className = '',
+}: {
+  value: string;
+  size?: number;
+  className?: string;
+}) {
   const matrix = useMemo(() => buildMatrix(value), [value]);
   if (!matrix) return null;
   const n = matrix.length;
@@ -272,10 +281,82 @@ export function QrCode({ value, size = 168 }: { value: string; size?: number }) 
       viewBox={`0 0 ${view} ${view}`}
       role="img"
       aria-label="QR Code link berbagi"
-      className="mx-auto block rounded-[var(--radius-sm)] border border-[var(--border)] bg-white"
+      className={`mx-auto block rounded-[var(--radius-sm)] border border-[var(--border)] bg-white ${className}`}
     >
       <rect width={view} height={view} fill="#ffffff" />
       <path d={paths.join('')} fill="#111827" />
     </svg>
+  );
+}
+
+export function QrFullscreenModal({
+  value,
+  label,
+  onClose,
+}: {
+  value: string;
+  label: string;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`QR Code ${label}`}
+      className="safe-pb fixed inset-0 z-[70] flex h-dvh w-dvw flex-col items-center justify-between bg-white px-5 pt-6 pb-8 text-[#111827]"
+    >
+      <div className="flex w-full max-w-md flex-col items-center gap-2 text-center">
+        <p className="m-0 line-clamp-2 w-full break-words text-base font-semibold text-[#111827]">
+          {label}
+        </p>
+        <button
+          type="button"
+          onClick={async () => {
+            await navigator.clipboard.writeText(value).catch(() => {});
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1800);
+          }}
+          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#d1d5db] bg-[#f9fafb] px-4 text-xs font-medium text-[#111827] hover:bg-[#f3f4f6]"
+        >
+          <IconCopy size={14} />
+          <span>{copied ? 'Link disalin' : 'Salin link'}</span>
+        </button>
+      </div>
+
+      <div className="flex w-full flex-col items-center justify-center gap-3">
+        <QrCode
+          value={value}
+          size={420}
+          className="h-auto w-full max-w-[min(84vw,62dvh,420px)] border-[#e5e7eb] shadow-sm"
+        />
+        <p className="m-0 text-center text-xs text-[#4b5563]">
+          Scan QR dari kamera HP untuk membuka link ini.
+        </p>
+      </div>
+
+      <div className="flex w-full justify-center">
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex min-h-[48px] min-w-[148px] items-center justify-center gap-2 rounded-full bg-[#111827] px-7 text-sm font-semibold text-white shadow-md hover:bg-[#1f2937] active:scale-95"
+        >
+          <IconClose size={18} />
+          <span>Tutup</span>
+        </button>
+      </div>
+    </div>
   );
 }

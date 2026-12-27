@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { revokeShare, updateShare } from '../lib/api';
 import { formatDate } from '../lib/format';
-import { IconCopy, IconLock, IconRefresh, IconTrash } from '../lib/icons';
+import { IconCopy, IconLock, IconQrCode, IconRefresh, IconTrash } from '../lib/icons';
 import type { ShareLinkItem } from '../lib/types';
 import { ConfirmModal, ManageShareModal } from '../components/Modals';
+import { QrFullscreenModal } from '../components/QrCode';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 
 export function SharesPage({
@@ -19,6 +20,7 @@ export function SharesPage({
 }) {
   const [managing, setManaging] = useState<ShareLinkItem | null>(null);
   const [revoking, setRevoking] = useState<ShareLinkItem | null>(null);
+  const [qrTarget, setQrTarget] = useState<{ label: string; url: string } | null>(null);
   const [copiedId, setCopiedId] = useState('');
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState('');
@@ -90,6 +92,15 @@ export function SharesPage({
                 </div>
 
                 <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn min-h-[38px] text-xs"
+                    onClick={() => setQrTarget({ label, url: fullUrl })}
+                    aria-label={`Tampilkan QR Code ${label}`}
+                  >
+                    <IconQrCode size={15} />
+                    <span>QR</span>
+                  </button>
                   <button
                     type="button"
                     className="btn min-h-[38px] text-xs"
@@ -167,6 +178,14 @@ export function SharesPage({
               setBusy(false);
             }
           }}
+        />
+      )}
+
+      {qrTarget && (
+        <QrFullscreenModal
+          value={qrTarget.url}
+          label={qrTarget.label}
+          onClose={() => setQrTarget(null)}
         />
       )}
     </div>

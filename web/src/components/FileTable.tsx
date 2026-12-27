@@ -6,6 +6,7 @@ import {
   IconFile,
   IconFolder,
   IconFolderMove,
+  IconInfo,
   IconShare,
   IconStar,
   IconTrash,
@@ -38,6 +39,7 @@ export function FileTable({
   onOpenFolder,
   onOpenFile,
   onDownload,
+  onInfoFile,
   onRename,
   onMove,
   onCutFile,
@@ -64,6 +66,7 @@ export function FileTable({
   onOpenFolder: (path: string) => void;
   onOpenFile: (file: FileItem) => void;
   onDownload: (file: FileItem) => void;
+  onInfoFile?: (file: FileItem) => void;
   onRename?: (file: FileItem) => void;
   onMove?: (file: FileItem) => void;
   onCutFile?: (file: FileItem) => void;
@@ -117,6 +120,9 @@ export function FileTable({
       { label: 'Buka', icon: <IconFile size={15} />, onSelect: () => onOpenFile(f) },
       { label: 'Download', icon: <IconDownload size={15} />, onSelect: () => onDownload(f) },
     ];
+    if (onInfoFile) {
+      items.push({ label: 'Info file', icon: <IconInfo size={15} />, onSelect: () => onInfoFile(f) });
+    }
     if (onToggleStar) {
       const isStar = Boolean(starredIds?.has(f.file_id));
       items.push({

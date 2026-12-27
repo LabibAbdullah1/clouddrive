@@ -14,6 +14,7 @@ export function MediaLightbox({
   kind,
   src,
   title,
+  loading = false,
   galleryLabel,
   onPrev,
   onNext,
@@ -23,6 +24,7 @@ export function MediaLightbox({
   kind: 'image' | 'video';
   src: string;
   title: string;
+  loading?: boolean;
   galleryLabel?: string;
   onPrev?: () => void;
   onNext?: () => void;
@@ -200,7 +202,7 @@ export function MediaLightbox({
 
       {/* Media stage */}
       <div
-        className="flex flex-1 items-center justify-center overflow-hidden"
+        className="relative flex flex-1 items-center justify-center overflow-hidden bg-black"
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
@@ -212,33 +214,48 @@ export function MediaLightbox({
           }
         }}
       >
-        {kind === 'image' ? (
-          <img
-            src={src}
-            alt={title}
-            draggable={false}
-            style={{
-              transform: `translateX(${dragX}px) rotate(${rotationDeg}deg)`,
-              transition: dragX === 0 ? 'transform 180ms ease-out' : 'none',
-            }}
-            className="max-h-full max-w-full object-contain"
-          />
-        ) : (
-          <video
-            ref={videoRef}
-            src={src}
-            controls
-            playsInline
-            preload="metadata"
-            onPlay={() => setChromeVisible(false)}
-            onPause={() => setChromeVisible(true)}
-            onEnded={() => setChromeVisible(true)}
-            style={{
-              transform: dragX !== 0 ? `translateX(${dragX}px)` : undefined,
-              transition: dragX === 0 ? 'transform 180ms ease-out' : 'none',
-            }}
-            className="max-h-full max-w-full bg-black"
-          />
+        {src ? (
+          kind === 'image' ? (
+            <img
+              src={src}
+              alt={title}
+              draggable={false}
+              style={{
+                transform: `translateX(${dragX}px) rotate(${rotationDeg}deg)`,
+                transition: dragX === 0 ? 'transform 180ms ease-out, opacity 150ms ease-out' : 'none',
+              }}
+              className={`max-h-full max-w-full object-contain ${loading ? 'opacity-40' : 'opacity-100'}`}
+            />
+          ) : (
+            <video
+              ref={videoRef}
+              src={src}
+              controls
+              playsInline
+              preload="metadata"
+              onPlay={() => setChromeVisible(false)}
+              onPause={() => setChromeVisible(true)}
+              onEnded={() => setChromeVisible(true)}
+              style={{
+                transform: dragX !== 0 ? `translateX(${dragX}px)` : undefined,
+                transition: dragX === 0 ? 'transform 180ms ease-out, opacity 150ms ease-out' : 'none',
+              }}
+              className={`max-h-full max-w-full bg-black ${loading ? 'opacity-40' : 'opacity-100'}`}
+            />
+          )
+        ) : null}
+
+        {loading && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute inset-0 flex items-center justify-center"
+          >
+            <span className="inline-flex items-center gap-2 rounded-full bg-black/75 px-3.5 py-2 text-xs font-medium text-white backdrop-blur-xs">
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+              Memuat...
+            </span>
+          </div>
         )}
       </div>
 

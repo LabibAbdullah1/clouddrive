@@ -26,7 +26,7 @@ export function BulkActionBar({
 
   return (
     <div
-      className="surface-card mb-3 flex flex-wrap items-center justify-between gap-2 border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3.5 py-2.5"
+      className="fixed bottom-6 left-1/2 z-40 hidden w-auto max-w-[92vw] -translate-x-1/2 flex-wrap items-center justify-between gap-3 rounded-full border border-[var(--accent)]/40 bg-[var(--surface)] px-4 py-2 shadow-[var(--shadow-overlay)] sm:flex"
       role="region"
       aria-label="Aksi item terpilih"
     >

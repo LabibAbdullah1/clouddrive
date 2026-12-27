@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { IconClose, IconCopy } from '../lib/icons';
 import type { ShareLinkItem } from '../lib/types';
 import { CustomSelect } from './CustomSelect';
-import { QrCode } from './QrCode';
+import { QrCode, QrFullscreenModal } from './QrCode';
 
 export function ModalFrame({
   title,
@@ -193,6 +193,7 @@ export function CreateShareModal({
   const [expiresInHours, setExpiresInHours] = useState(24);
   const [maxDownloads, setMaxDownloads] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [qrFullOpen, setQrFullOpen] = useState(false);
 
   if (createdUrl) {
     const fullUrl = new URL(createdUrl, window.location.origin).toString();
@@ -208,12 +209,26 @@ export function CreateShareModal({
           aria-label="URL link berbagi"
           onFocus={(ev) => ev.currentTarget.select()}
         />
-        <div className="mt-4">
-          <QrCode value={fullUrl} size={160} />
+        <div className="mt-4 flex flex-col items-center">
+          <button
+            type="button"
+            onClick={() => setQrFullOpen(true)}
+            aria-label="Perbesar QR Code layar penuh"
+            className="cursor-zoom-in rounded-[var(--radius-sm)] transition-transform active:scale-[0.98]"
+          >
+            <QrCode value={fullUrl} size={160} />
+          </button>
           <p className="mt-2 mb-0 text-center text-xs text-[var(--text-muted)]">
-            Scan QR dari kamera HP untuk membuka link ini.
+            Ketuk QR untuk layar penuh agar mudah di-scan kamera HP.
           </p>
         </div>
+        {qrFullOpen && (
+          <QrFullscreenModal
+            value={fullUrl}
+            label={targetLabel}
+            onClose={() => setQrFullOpen(false)}
+          />
+        )}
         <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button type="button" className="btn" onClick={onClose}>
             Tutup

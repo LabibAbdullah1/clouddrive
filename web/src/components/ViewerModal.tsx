@@ -1,22 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addFileComment,
-  deleteFileComment,
   extractZipFile,
-  fetchFileComments,
-  fetchFileVersions,
   fetchXlsxPreview,
   fetchZipPreview,
-  restoreFileVersion,
-  type FileCommentItem,
-  type FileVersionItem,
   type ZipEntryItem,
 } from '../lib/api';
-import { baseName, fileExtension, formatBytes, formatDate, previewKind } from '../lib/format';
-import { IconChevronRight, IconDownload, IconMaximize, IconRestore } from '../lib/icons';
+import { baseName, fileExtension, formatBytes, previewKind } from '../lib/format';
+import { IconChevronRight, IconDownload, IconMaximize } from '../lib/icons';
 import type { FileItem } from '../lib/types';
 import { MediaLightbox } from './MediaLightbox';
-import { ModalFrame } from './Modals';
+import { ConfirmModal, ModalFrame } from './Modals';
 
 function parseCSV(raw: string): string[][] {
   const rows: string[][] = [];
@@ -85,7 +78,6 @@ function MarkdownPreview({ text }: { text: string }) {
 export function ViewerModal({
   file,
   canEdit,
-  enableVersions = false,
   galleryLabel,
   onPrev,
   onNext,
@@ -93,14 +85,12 @@ export function ViewerModal({
   loadText,
   loadDocxText,
   onSaveText,
-  onRestored,
   onExtracted,
   onDownload,
   onClose,
 }: {
   file: FileItem;
   canEdit: boolean;
-  enableVersions?: boolean;
   galleryLabel?: string;
   onPrev?: () => void;
   onNext?: () => void;
@@ -108,7 +98,6 @@ export function ViewerModal({
   loadText: (file: FileItem) => Promise<string>;
   loadDocxText: (file: FileItem) => Promise<string>;
   onSaveText?: (file: FileItem, content: string) => Promise<void>;
-  onRestored?: (updated: { size_bytes: number; version: number }) => Promise<void>;
   onExtracted?: () => Promise<void>;
   onDownload: (file: FileItem) => void;
   onClose: () => void;
@@ -119,30 +108,37 @@ export function ViewerModal({
   const isCSV = ext === 'csv';
   const title = baseName(file.rel_path);
 
-  const [tab, setTab] = useState<'edit' | 'preview' | 'history' | 'comments'>(isMD || isCSV ? 'preview' : 'edit');
+  const [tab, setTab] = useState<'edit' | 'preview'>(isMD || isCSV ? 'preview' : 'edit');
   const [loading, setLoading] = useState(kind !== 'binary');
   const [error, setError] = useState('');
   const [blobUrl, setBlobUrl] = useState('');
+  const [blobKind, setBlobKind] = useState<ReturnType<typeof previewKind> | null>(null);
+  const activeBlobRef = useRef('');
   const [mediaBuffering, setMediaBuffering] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
   const [text, setText] = useState('');
   const [initialText, setInitialText] = useState('');
   const [saving, setSaving] = useState(false);
   const dirty = text !== initialText;
   const [saveNotice, setSaveNotice] = useState('');
-  const [versions, setVersions] = useState<FileVersionItem[]>([]);
-  const [verLoading, setVerLoading] = useState(false);
   const [zipEntries, setZipEntries] = useState<ZipEntryItem[]>([]);
   const [zipTotal, setZipTotal] = useState(0);
   const [extracting, setExtracting] = useState(false);
   const [xlsxRows, setXlsxRows] = useState<string[][]>([]);
   const [xlsxSheet, setXlsxSheet] = useState('');
-  const [comments, setComments] = useState<FileCommentItem[]>([]);
-  const [cmtLoading, setCmtLoading] = useState(false);
-  const [cmtDraft, setCmtDraft] = useState('');
-  const [cmtBusy, setCmtBusy] = useState(false);
 
   const csvRows = useMemo(() => (isCSV ? parseCSV(text) : []), [isCSV, text]);
+
+  // Revoke any active object URL only when the viewer modal unmounts.
+  useEffect(() => {
+    return () => {
+      if (activeBlobRef.current.startsWith('blob:')) {
+        URL.revokeObjectURL(activeBlobRef.current);
+        activeBlobRef.current = '';
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -155,7 +151,6 @@ export function ViewerModal({
       }
       setLoading(true);
       setError('');
-      setBlobUrl('');
       try {
         if (kind === 'text') {
           const content = await loadText(file);
@@ -183,7 +178,17 @@ export function ViewerModal({
           }
         } else {
           createdUrl = await loadBlobUrl(file);
-          if (active) setBlobUrl(createdUrl);
+          if (active) {
+            const prev = activeBlobRef.current;
+            activeBlobRef.current = createdUrl;
+            setBlobUrl(createdUrl);
+            setBlobKind(kind);
+            if (prev && prev !== createdUrl && prev.startsWith('blob:')) {
+              URL.revokeObjectURL(prev);
+            }
+          } else if (createdUrl.startsWith('blob:')) {
+            URL.revokeObjectURL(createdUrl);
+          }
         }
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : 'Gagal membuka file.');
@@ -195,35 +200,18 @@ export function ViewerModal({
     void load();
     return () => {
       active = false;
-      if (createdUrl.startsWith('blob:')) URL.revokeObjectURL(createdUrl);
     };
     // Depend only on file_id/rel_path/kind so saving text doesn't trigger a stale re-fetch.
   }, [file.file_id, file.rel_path, kind]);
 
-  const loadVersions = async () => {
-    setVerLoading(true);
-    try {
-      setVersions(await fetchFileVersions(file.file_id));
-    } catch {
-      setVersions([]);
-    } finally {
-      setVerLoading(false);
-    }
-  };
-
-  const loadComments = async () => {
-    setCmtLoading(true);
-    try {
-      setComments(await fetchFileComments(file.file_id));
-    } catch {
-      setComments([]);
-    } finally {
-      setCmtLoading(false);
-    }
+  const requestSave = () => {
+    if (!canEdit || !onSaveText || saving || !dirty) return;
+    setConfirmSaveOpen(true);
   };
 
   const handleSave = async () => {
     if (!canEdit || !onSaveText || saving || !dirty) return;
+    setConfirmSaveOpen(false);
     setSaving(true);
     setError('');
     setSaveNotice('');
@@ -243,7 +231,7 @@ export function ViewerModal({
     const onKey = (ev: KeyboardEvent) => {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
         ev.preventDefault();
-        void handleSave();
+        requestSave();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -267,12 +255,12 @@ export function ViewerModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [kind, onPrev, onNext]);
 
-  const subtitle = `${formatBytes(file.size_bytes)} · v${file.version}${
+  const subtitle = `${formatBytes(file.size_bytes)}${
     kind === 'docx' || kind === 'xlsx' ? ' · Preview baca saja' : ''
   }`;
-  const showSaveBtn = kind === 'text' && canEdit && onSaveText && tab !== 'history' && tab !== 'comments';
+  const showSaveBtn = kind === 'text' && canEdit && onSaveText;
   const showFullscreenBtn = (kind === 'image' || kind === 'video') && Boolean(blobUrl);
-  const showTabs = isMD || isCSV || enableVersions;
+  const showTabs = isMD || isCSV;
 
   return (
     <ModalFrame title={title} subtitle={subtitle} onClose={onClose} wide>
@@ -305,38 +293,6 @@ export function ViewerModal({
                 </button>
               </>
             )}
-            {enableVersions && kind === 'text' && (
-              <button
-                type="button"
-                className={`shrink-0 flex-1 rounded-[4px] px-3 py-2 text-xs font-medium transition-colors sm:flex-none sm:py-1.5 ${
-                  tab === 'history'
-                    ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                }`}
-                onClick={() => {
-                  setTab('history');
-                  void loadVersions();
-                }}
-              >
-                Riwayat
-              </button>
-            )}
-            {enableVersions && (
-              <button
-                type="button"
-                className={`shrink-0 flex-1 rounded-[4px] px-3 py-2 text-xs font-medium transition-colors sm:flex-none sm:py-1.5 ${
-                  tab === 'comments'
-                    ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
-                }`}
-                onClick={() => {
-                  setTab('comments');
-                  void loadComments();
-                }}
-              >
-                Catatan
-              </button>
-            )}
           </div>
         )}
         <div className="flex items-center gap-2 sm:shrink-0">
@@ -345,7 +301,7 @@ export function ViewerModal({
               type="button"
               className="btn btn-primary min-h-[42px] flex-1 px-3 text-xs sm:min-h-[34px] sm:flex-none"
               disabled={saving || loading || !dirty}
-              onClick={() => void handleSave()}
+              onClick={requestSave}
             >
               {saving ? 'Menyimpan...' : dirty ? 'Simpan perubahan' : 'Simpan'}
             </button>
@@ -382,122 +338,13 @@ export function ViewerModal({
         </p>
       )}
 
-      {tab === 'history' && (
-        <div className="surface-card divide-y divide-[var(--border)] overflow-hidden">
-          {verLoading && <p className="m-0 p-4 text-center text-sm text-[var(--text-muted)]">Memuat riwayat versi...</p>}
-          {!verLoading && versions.length === 0 && (
-            <p className="m-0 p-6 text-center text-sm text-[var(--text-muted)]">
-              Belum ada versi sebelumnya tersimpan untuk file ini.
-            </p>
-          )}
-          {!verLoading &&
-            versions.map((v) => (
-              <div key={v.version} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-                <div>
-                  <p className="m-0 font-semibold">Versi v{v.version}</p>
-                  <p className="m-0 text-xs text-[var(--text-muted)]">
-                    {formatBytes(v.size_bytes)} · {formatDate(v.modified_at)}
-                  </p>
-                </div>
-                {canEdit && (
-                  <button
-                    type="button"
-                    className="btn min-h-[34px] text-xs"
-                    onClick={async () => {
-                      const res = await restoreFileVersion(file.file_id, v.version);
-                      setSaveNotice(`Berhasil dipulihkan dari v${v.version}.`);
-                      setTab('edit');
-                      if (onRestored) await onRestored({ size_bytes: res.size_bytes, version: res.version });
-                    }}
-                  >
-                    <IconRestore size={14} />
-                    <span>Pulihkan</span>
-                  </button>
-                )}
-              </div>
-            ))}
-        </div>
-      )}
-
-      {tab === 'comments' && (
-        <div className="flex flex-col gap-3">
-          <form
-            className="flex flex-col gap-2 sm:flex-row"
-            onSubmit={async (ev) => {
-              ev.preventDefault();
-              const clean = cmtDraft.trim();
-              if (!clean) return;
-              setCmtBusy(true);
-              setError('');
-              try {
-                const created = await addFileComment(file.file_id, clean);
-                setComments((prev) => [...prev, created]);
-                setCmtDraft('');
-              } catch (err) {
-                setError(err instanceof Error ? err.message : 'Gagal menyimpan catatan.');
-              } finally {
-                setCmtBusy(false);
-              }
-            }}
-          >
-            <input
-              className="input flex-1"
-              aria-label="Tulis catatan untuk file ini"
-              placeholder="Tulis catatan untuk file ini"
-              maxLength={1000}
-              value={cmtDraft}
-              onChange={(ev) => setCmtDraft(ev.target.value)}
-              disabled={cmtBusy}
-            />
-            <button type="submit" className="btn btn-primary min-h-[42px] text-xs" disabled={cmtBusy || !cmtDraft.trim()}>
-              {cmtBusy ? 'Menyimpan...' : 'Kirim'}
-            </button>
-          </form>
-
-          <div className="max-h-[48dvh] divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)]">
-            {cmtLoading && <p className="m-0 p-4 text-xs text-[var(--text-muted)]">Memuat catatan...</p>}
-            {!cmtLoading && comments.length === 0 && (
-              <p className="m-0 p-4 text-xs text-[var(--text-muted)]">
-                Belum ada catatan. Komentar ini terpisah dari Riwayat versi file.
-              </p>
-            )}
-            {!cmtLoading &&
-              comments.map((c) => (
-                <div key={c.comment_id} className="flex items-start justify-between gap-3 p-3 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-                      <strong className="text-[var(--text)]">{c.username}</strong>
-                      <span>{formatDate(c.created_at)}</span>
-                    </div>
-                    <p className="mt-1 mb-0 whitespace-pre-wrap break-words text-[var(--text)]">{c.body}</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost min-h-[44px] px-2 text-xs text-[var(--danger)] sm:min-h-[32px]"
-                    onClick={async () => {
-                      try {
-                        await deleteFileComment(file.file_id, c.comment_id);
-                        setComments((prev) => prev.filter((x) => x.comment_id !== c.comment_id));
-                      } catch (err) {
-                        setError(err instanceof Error ? err.message : 'Gagal menghapus catatan.');
-                      }
-                    }}
-                  >
-                    Hapus
-                  </button>
-                </div>
-              ))}
-          </div>
-        </div>
-      )}
-
-      {tab !== 'history' && tab !== 'comments' && loading && (
+      {loading && kind !== 'image' && kind !== 'video' && (
         <div className="py-16 text-center text-sm text-[var(--text-muted)]" role="status">
           Memuat isi file...
         </div>
       )}
 
-      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'binary' && (
+      {!loading && !error && kind === 'binary' && (
         <div className="py-12 text-center">
           <p className="m-0 text-sm text-[var(--text-muted)]">
             Format file ini tidak mendukung preview di browser.
@@ -509,15 +356,31 @@ export function ViewerModal({
         </div>
       )}
 
-      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'image' && blobUrl && (
+      {!error && kind === 'image' && (
         <div className="flex flex-col gap-2">
           <button
             type="button"
-            onClick={() => setLightboxOpen(true)}
+            onClick={() => { if (blobUrl && blobKind === 'image') setLightboxOpen(true); }}
             aria-label="Buka gambar layar penuh"
-            className="flex cursor-zoom-in justify-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-2"
+            className="relative flex min-h-[260px] cursor-zoom-in items-center justify-center overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-black/95 p-2"
           >
-            <img src={blobUrl} alt={title} className="max-h-[64dvh] w-auto max-w-full object-contain" />
+            {blobUrl && blobKind === 'image' && (
+              <img
+                src={blobUrl}
+                alt={title}
+                className={`max-h-[64dvh] w-auto max-w-full object-contain transition-opacity duration-150 ${
+                  loading ? 'opacity-40' : 'opacity-100'
+                }`}
+              />
+            )}
+            {loading && (
+              <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <span className="inline-flex items-center gap-2 rounded-full bg-black/75 px-3 py-1.5 text-xs font-medium text-white">
+                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                  Memuat...
+                </span>
+              </div>
+            )}
           </button>
           {(onPrev || onNext) && (
             <div className="flex items-center justify-between gap-2">
@@ -547,26 +410,30 @@ export function ViewerModal({
         </div>
       )}
 
-      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'pdf' && blobUrl && (
+      {!loading && !error && kind === 'pdf' && blobUrl && (
         <iframe src={blobUrl} title={title} className="h-[68dvh] w-full rounded-[var(--radius-md)] border border-[var(--border)]" />
       )}
 
-      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'video' && blobUrl && (
+      {!error && kind === 'video' && (
         <div className="flex flex-col gap-2">
-          <div className="relative">
-            <video
-              src={blobUrl}
-              controls
-              playsInline
-              preload="metadata"
-              onWaiting={() => setMediaBuffering(true)}
-              onCanPlay={() => setMediaBuffering(false)}
-              onPlaying={() => setMediaBuffering(false)}
-              className="max-h-[68dvh] w-full rounded-[var(--radius-md)] bg-black"
-            />
-            {mediaBuffering && (
-              <div className="pointer-events-none absolute top-3 right-3 rounded-[var(--radius-sm)] bg-black/70 px-2.5 py-1 text-xs font-medium text-white">
-                Memuat buffer...
+          <div className="relative flex min-h-[260px] items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-black">
+            {blobUrl && blobKind === 'video' && (
+              <video
+                src={blobUrl}
+                controls
+                playsInline
+                preload="metadata"
+                onWaiting={() => setMediaBuffering(true)}
+                onCanPlay={() => setMediaBuffering(false)}
+                onPlaying={() => setMediaBuffering(false)}
+                className={`max-h-[68dvh] w-full bg-black transition-opacity duration-150 ${
+                  loading ? 'opacity-40' : 'opacity-100'
+                }`}
+              />
+            )}
+            {(loading || mediaBuffering) && (
+              <div className="pointer-events-none absolute top-3 right-3 rounded-[var(--radius-sm)] bg-black/75 px-2.5 py-1 text-xs font-medium text-white">
+                {loading ? 'Memuat...' : 'Memuat buffer...'}
               </div>
             )}
           </div>
@@ -598,19 +465,19 @@ export function ViewerModal({
         </div>
       )}
 
-      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'audio' && blobUrl && (
+      {!loading && !error && kind === 'audio' && blobUrl && (
         <div className="py-8">
           <audio src={blobUrl} controls preload="metadata" className="w-full" />
         </div>
       )}
 
-      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'docx' && (
+      {!loading && !error && kind === 'docx' && (
         <div className="max-h-[65dvh] overflow-y-auto whitespace-pre-wrap rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm leading-relaxed">
           {text || 'Dokumen tidak berisi teks yang dapat dibaca.'}
         </div>
       )}
 
-      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'xlsx' && (
+      {!loading && !error && kind === 'xlsx' && (
         <div className="flex flex-col gap-2">
           <div className="text-xs text-[var(--text-muted)]">
             {xlsxSheet || 'Sheet1'} · {xlsxRows.length} baris (preview baca saja)
@@ -635,7 +502,7 @@ export function ViewerModal({
         </div>
       )}
 
-      {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'zip' && (
+      {!loading && !error && kind === 'zip' && (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-[var(--text-muted)]">
@@ -710,7 +577,7 @@ export function ViewerModal({
         </div>
       )}
 
-      {(tab === 'edit' || (!isMD && !isCSV && tab !== 'history' && tab !== 'comments')) && !loading && !error && kind === 'text' && (
+      {(tab === 'edit' || (!isMD && !isCSV)) && !loading && !error && kind === 'text' && (
         <textarea
           value={text}
           readOnly={!canEdit || !onSaveText}
@@ -724,11 +591,23 @@ export function ViewerModal({
         />
       )}
 
-      {lightboxOpen && (kind === 'image' || kind === 'video') && blobUrl && (
+      {confirmSaveOpen && (
+        <ConfirmModal
+          title="Simpan perubahan file?"
+          message={`Isi file "${title}" akan diperbarui dengan perubahan terbaru Anda. Perubahan ini akan menimpa isi sebelumnya.`}
+          confirmLabel="Ya, simpan"
+          busy={saving}
+          onClose={() => setConfirmSaveOpen(false)}
+          onConfirm={() => void handleSave()}
+        />
+      )}
+
+      {lightboxOpen && (kind === 'image' || kind === 'video') && (
         <MediaLightbox
           kind={kind}
-          src={blobUrl}
+          src={blobKind === kind ? blobUrl : ''}
           title={title}
+          loading={loading || blobKind !== kind || !blobUrl}
           galleryLabel={galleryLabel}
           onPrev={onPrev}
           onNext={onNext}

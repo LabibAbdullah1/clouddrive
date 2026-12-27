@@ -45,6 +45,7 @@ import { CommandPalette } from '../components/CommandPalette';
 import { CreateActionMenu } from '../components/CreateActionMenu';
 import { CustomSelect } from '../components/CustomSelect';
 import { FileGrid } from '../components/FileGrid';
+import { FileInfoModal } from '../components/FileInfoModal';
 import { DRAG_ITEM_MIME, FileTable, type DragMovePayload } from '../components/FileTable';
 import { ConfirmModal, CreateShareModal, MoveModal, PromptModal } from '../components/Modals';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
@@ -181,6 +182,7 @@ export function DrivePage({
   const [dragActive, setDragActive] = useState(false);
   const [uploads, setUploads] = useState<UploadProgressItem[]>([]);
   const [viewing, setViewing] = useState<FileItem | null>(null);
+  const [infoFile, setInfoFile] = useState<FileItem | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -719,6 +721,62 @@ export function DrivePage({
               setModalError('');
               setNewFileOpen(true);
             }}
+            selection={
+              totalSelectedCount > 0
+                ? {
+                    count: totalSelectedCount,
+                    fileCount: selectedFiles.length,
+                    busy: bulkBusy,
+                    onClear: clearSelection,
+                    onCut: () => {
+                      setPasteError('');
+                      setClipboard({
+                        mode: 'cut',
+                        files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
+                        folders: selectedFolderList,
+                      });
+                      clearSelection();
+                    },
+                    onCopy: () => {
+                      setPasteError('');
+                      setClipboard({
+                        mode: 'copy',
+                        files: selectedFiles.map((f) => ({ file_id: f.file_id, rel_path: f.rel_path, version: f.version })),
+                        folders: selectedFolderList,
+                      });
+                      clearSelection();
+                    },
+                    onDownload: async () => {
+                      if (selectedFiles.length === 0) return;
+                      if (selectedFiles.length === 1) {
+                        await handleDownload(selectedFiles[0]);
+                        return;
+                      }
+                      setBulkBusy(true);
+                      try {
+                        await downloadSelectedZip(selectedFiles.map((f) => f.file_id));
+                      } finally {
+                        setBulkBusy(false);
+                      }
+                    },
+                    onDelete: () => setBulkDeleting(true),
+                  }
+                : undefined
+            }
+            clipboard={
+              clipboard && clipboard.files.length + clipboard.folders.length > 0
+                ? {
+                    mode: clipboard.mode,
+                    total: clipboard.files.length + clipboard.folders.length,
+                    busy: pasteBusy,
+                    onPaste: () => void handlePaste(),
+                    onCancel: () => {
+                      setClipboard(null);
+                      setPasteError('');
+                    },
+                  }
+                : undefined
+            }
           />
         </div>
       </div>
@@ -738,56 +796,81 @@ export function DrivePage({
           }}
           onSelectFile={(f) => setViewing(f)}
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <CustomSelect<TypeFilter>
-            compact
-            value={typeFilter}
-            onChange={setTypeFilter}
-            ariaLabel="Filter tipe file"
-            options={[
-              { value: 'all', label: 'Semua tipe' },
-              { value: 'starred', label: 'Favorit' },
-              { value: 'recent', label: 'Terbaru (20)' },
-              { value: 'image', label: 'Gambar' },
-              { value: 'doc', label: 'Dokumen' },
-              { value: 'video', label: 'Video' },
-              { value: 'audio', label: 'Audio' },
-            ]}
-          />
-          <CustomSelect<SortKey>
-            compact
-            value={sortBy}
-            onChange={setSortBy}
-            ariaLabel="Urutkan daftar"
-            options={SORT_OPTIONS}
-          />
-          <button
-            type="button"
-            className={`btn px-3 ${viewMode === 'list' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : ''}`}
-            onClick={() => onChangeViewMode('list')}
-            aria-pressed={viewMode === 'list'}
-            aria-label="Tampilan daftar"
-          >
-            <IconList size={17} />
-          </button>
-          <button
-            type="button"
-            className={`btn px-3 ${viewMode === 'grid' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : ''}`}
-            onClick={() => onChangeViewMode('grid')}
-            aria-pressed={viewMode === 'grid'}
-            aria-label="Tampilan grid"
-          >
-            <IconGrid size={17} />
-          </button>
-          <button
-            type="button"
-            className="btn px-3"
-            onClick={() => void onRefresh()}
-            aria-label="Muat ulang daftar file"
-            title="Muat ulang"
-          >
-            <IconRefresh size={17} />
-          </button>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+            <CustomSelect<TypeFilter>
+              compact
+              value={typeFilter}
+              onChange={setTypeFilter}
+              ariaLabel="Filter tipe file"
+              options={[
+                { value: 'all', label: 'Semua tipe' },
+                { value: 'starred', label: 'Favorit' },
+                { value: 'recent', label: 'Terbaru (20)' },
+                { value: 'image', label: 'Gambar' },
+                { value: 'doc', label: 'Dokumen' },
+                { value: 'video', label: 'Video' },
+                { value: 'audio', label: 'Audio' },
+              ]}
+            />
+            <CustomSelect<SortKey>
+              compact
+              value={sortBy}
+              onChange={setSortBy}
+              ariaLabel="Urutkan daftar"
+              options={SORT_OPTIONS}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2 sm:justify-start">
+            <span className="tabular-nums text-xs text-[var(--text-muted)] sm:hidden">
+              {entries.length} item
+            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <div
+                role="group"
+                aria-label="Mode tampilan"
+                className="inline-flex shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)]"
+              >
+                <button
+                  type="button"
+                  className={`inline-flex min-h-[38px] min-w-[42px] items-center justify-center px-3 transition-colors ${
+                    viewMode === 'list'
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]'
+                  }`}
+                  onClick={() => onChangeViewMode('list')}
+                  aria-pressed={viewMode === 'list'}
+                  aria-label="Tampilan daftar"
+                  title="Tampilan daftar"
+                >
+                  <IconList size={17} />
+                </button>
+                <button
+                  type="button"
+                  className={`inline-flex min-h-[38px] min-w-[42px] items-center justify-center border-l border-[var(--border)] px-3 transition-colors ${
+                    viewMode === 'grid'
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]'
+                  }`}
+                  onClick={() => onChangeViewMode('grid')}
+                  aria-pressed={viewMode === 'grid'}
+                  aria-label="Tampilan grid"
+                  title="Tampilan grid"
+                >
+                  <IconGrid size={17} />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="btn min-h-[38px] px-3"
+                onClick={() => void onRefresh()}
+                aria-label="Muat ulang daftar file"
+                title="Muat ulang"
+              >
+                <IconRefresh size={17} />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -900,6 +983,7 @@ export function DrivePage({
           onOpenFolder={changeCwd}
           onOpenFile={setViewing}
           onDownload={(f) => void handleDownload(f)}
+          onInfoFile={setInfoFile}
           onRename={(f) => {
             setModalError('');
             setRenaming(f);
@@ -963,6 +1047,7 @@ export function DrivePage({
           onOpenFolder={changeCwd}
           onOpenFile={setViewing}
           onDownload={(f) => void handleDownload(f)}
+          onInfoFile={setInfoFile}
           onRename={(f) => {
             setModalError('');
             setRenaming(f);
@@ -1016,7 +1101,6 @@ export function DrivePage({
         <ViewerModal
           file={viewing}
           canEdit
-          enableVersions
           galleryLabel={viewingMediaIdx >= 0 ? `${viewingMediaIdx + 1} / ${galleryMedia.length}` : undefined}
           onPrev={viewingMediaIdx > 0 ? () => setViewing(galleryMedia[viewingMediaIdx - 1]) : undefined}
           onNext={
@@ -1034,10 +1118,6 @@ export function DrivePage({
           onSaveText={async (f, content) => {
             const res = await saveFileContent(f.file_id, content, f.version);
             setViewing({ ...f, size_bytes: res.size_bytes, version: res.version });
-            await onRefresh();
-          }}
-          onRestored={async (updated) => {
-            setViewing((prev) => (prev ? { ...prev, size_bytes: updated.size_bytes, version: updated.version } : prev));
             await onRefresh();
           }}
           onExtracted={async () => {
@@ -1097,6 +1177,14 @@ export function DrivePage({
               setModalBusy(false);
             }
           }}
+        />
+      )}
+
+      {infoFile && (
+        <FileInfoModal
+          file={infoFile}
+          canEdit
+          onClose={() => setInfoFile(null)}
         />
       )}
 

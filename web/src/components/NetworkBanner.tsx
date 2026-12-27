@@ -38,7 +38,7 @@ export function NetworkBanner() {
     <div
       role="status"
       aria-live="polite"
-      className={`fixed inset-x-0 top-0 z-[70] border-b px-3 py-1.5 text-center text-xs font-medium ${
+      className={`fixed inset-x-0 top-14 z-20 border-b px-3 py-1.5 text-center text-xs font-medium shadow-xs lg:inset-x-auto lg:top-3 lg:left-1/2 lg:-translate-x-1/2 lg:rounded-full lg:border lg:px-4 lg:py-1.5 ${
         isOffline
           ? 'border-[var(--warn)]/40 bg-[var(--warn-soft)] text-[var(--warn)]'
           : 'border-[var(--ok)]/40 bg-[var(--ok-soft)] text-[var(--ok)]'

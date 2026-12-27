@@ -361,3 +361,24 @@ export function IconPlay(props: IconProps) {
     </IconBase>
   );
 }
+
+export function IconQrCode(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1" />
+      <path d="M13.5 13.5h3v3h-3zM18.5 13.5h2v2h-2zM13.5 18.5h2v2h-2zM17.5 17.5h3v3h-3z" fill="currentColor" stroke="none" />
+    </IconBase>
+  );
+}
+
+export function IconInfo(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5" />
+      <circle cx="12" cy="7.75" r=".75" fill="currentColor" stroke="none" />
+    </IconBase>
+  );
+}
