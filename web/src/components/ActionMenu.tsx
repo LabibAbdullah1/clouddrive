@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconMoreVertical } from '../lib/icons';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 
 export interface ActionMenuItem {
   label: string;
@@ -22,6 +23,8 @@ export function ActionMenu({
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const touchStartYRef = useRef<number | null>(null);
+  const isMobileSheetOpen = open && typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches;
+  useBodyScrollLock(isMobileSheetOpen);
 
   useEffect(() => {
     if (!open) {
@@ -79,7 +82,7 @@ export function ActionMenu({
         <>
           {/* Mobile bottom sheet so menus never push page height or force extra scrolling. */}
           <div
-            className="overlay-backdrop fixed inset-0 z-40 sm:hidden"
+            className="overlay-backdrop fixed inset-0 z-40 touch-none overscroll-contain sm:hidden"
             aria-hidden="true"
             onClick={(ev) => {
               ev.stopPropagation();
@@ -117,12 +120,14 @@ export function ActionMenu({
               touchStartYRef.current = null;
               setDragY(0);
             }}
-            className="safe-pb sheet-up fixed inset-x-0 bottom-0 z-50 max-h-[75dvh] overflow-y-auto rounded-t-[var(--radius-lg)] border-t border-[var(--border)] bg-[var(--surface)] pb-2 pt-1.5 shadow-[var(--shadow-overlay)] sm:hidden"
+            className="safe-pb sheet-up fixed inset-x-0 bottom-0 z-50 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-t-[var(--radius-lg)] border-t border-[var(--border)] bg-[var(--surface)] pb-2 pt-1.5 shadow-[var(--shadow-overlay)] sm:hidden"
             onClick={(ev) => ev.stopPropagation()}
           >
-            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--border)]" aria-hidden="true" />
-            <div className="border-b border-[var(--border)] px-4 pb-2 pt-0.5 text-left text-xs font-medium text-[var(--text-muted)]">
-              <span className="line-clamp-1">{label}</span>
+            <div className="touch-none">
+              <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--border)]" aria-hidden="true" />
+              <div className="border-b border-[var(--border)] px-4 pb-2 pt-0.5 text-left text-xs font-medium text-[var(--text-muted)]">
+                <span className="line-clamp-1">{label}</span>
+              </div>
             </div>
             {items.map((item) => (
               <button

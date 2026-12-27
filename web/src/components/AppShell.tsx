@@ -16,6 +16,7 @@ import {
   IconUsers,
 } from '../lib/icons';
 import type { NavSection, StorageQuota, ThemeMode, UserProfile } from '../lib/types';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import { QuotaBar } from './QuotaBar';
 
 const BASE_NAV_ITEMS: { id: NavSection; label: string; icon: typeof IconFolder; adminOnly?: boolean }[] = [
@@ -59,6 +60,7 @@ export function AppShell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  useBodyScrollLock(drawerOpen);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -250,14 +252,14 @@ export function AppShell({
           aria-label="Menu navigasi"
         >
           <div
-            className="overlay-backdrop fixed inset-0"
+            className="overlay-backdrop fixed inset-0 touch-none overscroll-contain"
             aria-hidden="true"
             onClick={() => {
               setDrawerOpen(false);
               menuBtnRef.current?.focus();
             }}
           />
-          <div className="safe-pb relative z-10 flex h-full w-[min(300px,84vw)] flex-col border-r border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)]">
+          <div className="safe-pb relative z-10 flex h-full w-[min(300px,84vw)] flex-col overflow-hidden overscroll-contain border-r border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)]">
             <div className="flex h-14 items-center justify-between border-b border-[var(--border)] px-4">
               <div className="flex items-center gap-2">
                 <span className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-text)]">
@@ -278,7 +280,7 @@ export function AppShell({
               </button>
             </div>
 
-            <nav className="flex flex-1 flex-col gap-1 p-3">
+            <nav className="flex flex-1 flex-col gap-1 overflow-y-auto overscroll-contain p-3">
               {navItems.map(({ id, label, icon: Icon }) => {
                 const isActive = active === id;
                 return (

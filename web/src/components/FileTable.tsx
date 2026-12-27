@@ -159,7 +159,7 @@ export function FileTable({
   };
 
   return (
-    <div className="surface-card overflow-visible">
+    <div className="overflow-visible sm:rounded-[var(--radius-md)] sm:border sm:border-[var(--border)] sm:bg-[var(--surface)] sm:shadow-[var(--shadow-card)]">
       <div className="hidden sm:block">
         <table className="w-full border-collapse text-left text-sm">
           <thead>
@@ -343,7 +343,7 @@ export function FileTable({
       </div>
 
       {/* Mobile stacked rows */}
-      <ul className="m-0 flex list-none flex-col gap-1 bg-[var(--bg)] p-1 sm:hidden">
+      <ul className="m-0 flex list-none flex-col gap-1 p-0 sm:hidden">
         {entries.map((entry) => {
           if (entry.kind === 'folder') {
             const isFolderSelected = Boolean(selectedFolders?.has(entry.path));
