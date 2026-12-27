@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { IconMoreVertical } from '../lib/icons';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 
@@ -40,9 +41,10 @@ export function ActionMenu({
       setOpenUp(spaceBelow < estHeight && spaceAbove > spaceBelow);
     }
     const onPointer = (ev: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(ev.target as Node)) {
-        setOpen(false);
-      }
+      const target = ev.target as Node;
+      if (wrapRef.current?.contains(target)) return;
+      if (sheetRef.current?.contains(target)) return;
+      setOpen(false);
     };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
@@ -80,75 +82,81 @@ export function ActionMenu({
 
       {open && (
         <>
-          {/* Mobile bottom sheet so menus never push page height or force extra scrolling. */}
-          <div
-            className="overlay-backdrop fixed inset-0 z-40 touch-none overscroll-contain sm:hidden"
-            aria-hidden="true"
-            onClick={(ev) => {
-              ev.stopPropagation();
-              setOpen(false);
-            }}
-          />
-          <div
-            ref={sheetRef}
-            role="menu"
-            aria-label={label}
-            style={{
-              transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
-              transition: dragY === 0 && touchStartYRef.current === null ? 'transform 180ms ease-out' : 'none',
-            }}
-            onTouchStart={(ev) => {
-              if (ev.touches.length !== 1) return;
-              if (sheetRef.current && sheetRef.current.scrollTop > 0) return;
-              touchStartYRef.current = ev.touches[0].clientY;
-            }}
-            onTouchMove={(ev) => {
-              if (touchStartYRef.current === null || ev.touches.length !== 1) return;
-              const dy = ev.touches[0].clientY - touchStartYRef.current;
-              if (dy > 0) {
-                setDragY(dy);
-              }
-            }}
-            onTouchEnd={() => {
-              if (touchStartYRef.current === null) return;
-              const shouldClose = dragY >= 72;
-              touchStartYRef.current = null;
-              setDragY(0);
-              if (shouldClose) setOpen(false);
-            }}
-            onTouchCancel={() => {
-              touchStartYRef.current = null;
-              setDragY(0);
-            }}
-            className="safe-pb sheet-up fixed inset-x-0 bottom-0 z-50 max-h-[75dvh] overflow-y-auto overscroll-contain rounded-t-[var(--radius-lg)] border-t border-[var(--border)] bg-[var(--surface)] pb-2 pt-1.5 shadow-[var(--shadow-overlay)] sm:hidden"
-            onClick={(ev) => ev.stopPropagation()}
-          >
-            <div className="touch-none">
-              <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--border)]" aria-hidden="true" />
-              <div className="border-b border-[var(--border)] px-4 pb-2 pt-0.5 text-left text-xs font-medium text-[var(--text-muted)]">
-                <span className="line-clamp-1">{label}</span>
-              </div>
-            </div>
-            {items.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                role="menuitem"
-                className={`flex min-h-[44px] w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors ${
-                  item.danger
-                    ? 'text-[var(--danger)] hover:bg-[var(--danger-soft)]'
-                    : 'text-[var(--text)] hover:bg-[var(--surface-subtle)]'
-                }`}
-                onClick={() => {
-                  setOpen(false);
-                  item.onSelect();
-                }}
-              >
-                {item.icon && <span className="inline-flex shrink-0 opacity-85">{item.icon}</span>}
-                <span className="truncate">{item.label}</span>
-              </button>
-            ))}
-          </div>
+          {/* Mobile bottom sheet portaled to document.body so it always covers the full viewport above nav bars. */}
+          {typeof document !== 'undefined' &&
+            createPortal(
+              <div className="sm:hidden">
+                <div
+                  className="overlay-backdrop fixed inset-0 z-[55] touch-none overscroll-contain"
+                  aria-hidden="true"
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    setOpen(false);
+                  }}
+                />
+                <div
+                  ref={sheetRef}
+                  role="menu"
+                  aria-label={label}
+                  style={{
+                    transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+                    transition: dragY === 0 && touchStartYRef.current === null ? 'transform 180ms ease-out' : 'none',
+                  }}
+                  onTouchStart={(ev) => {
+                    if (ev.touches.length !== 1) return;
+                    if (sheetRef.current && sheetRef.current.scrollTop > 0) return;
+                    touchStartYRef.current = ev.touches[0].clientY;
+                  }}
+                  onTouchMove={(ev) => {
+                    if (touchStartYRef.current === null || ev.touches.length !== 1) return;
+                    const dy = ev.touches[0].clientY - touchStartYRef.current;
+                    if (dy > 0) {
+                      setDragY(dy);
+                    }
+                  }}
+                  onTouchEnd={() => {
+                    if (touchStartYRef.current === null) return;
+                    const shouldClose = dragY >= 72;
+                    touchStartYRef.current = null;
+                    setDragY(0);
+                    if (shouldClose) setOpen(false);
+                  }}
+                  onTouchCancel={() => {
+                    touchStartYRef.current = null;
+                    setDragY(0);
+                  }}
+                  className="safe-pb sheet-up fixed inset-x-0 bottom-0 z-[60] max-h-[80dvh] overflow-y-auto overscroll-contain rounded-t-[var(--radius-lg)] border-t border-[var(--border)] bg-[var(--surface)] pb-2 pt-1.5 shadow-[var(--shadow-overlay)]"
+                  onClick={(ev) => ev.stopPropagation()}
+                >
+                  <div className="touch-none">
+                    <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[var(--border)]" aria-hidden="true" />
+                    <div className="border-b border-[var(--border)] px-4 pb-2 pt-0.5 text-left text-xs font-medium text-[var(--text-muted)]">
+                      <span className="line-clamp-1">{label}</span>
+                    </div>
+                  </div>
+                  {items.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      role="menuitem"
+                      className={`flex min-h-[44px] w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors ${
+                        item.danger
+                          ? 'text-[var(--danger)] hover:bg-[var(--danger-soft)]'
+                          : 'text-[var(--text)] hover:bg-[var(--surface-subtle)]'
+                      }`}
+                      onClick={() => {
+                        setOpen(false);
+                        item.onSelect();
+                      }}
+                    >
+                      {item.icon && <span className="inline-flex shrink-0 opacity-85">{item.icon}</span>}
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>,
+              document.body,
+            )}
 
           {/* Desktop anchored popover with automatic flip-up near bottom edge. */}
           <div
