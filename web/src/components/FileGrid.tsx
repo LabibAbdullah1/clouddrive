@@ -422,10 +422,10 @@ export function FileGrid({
                     }
                   }}
                   {...(showCheckboxes && onToggleSelectFolder && !selectionMode
-                    ? longPress.bind(() => onToggleSelectFolder(entry.path), !isDesktopPointer())
+                    ? longPress.bind(() => onToggleSelectFolder(entry.path), !isDesktopPointer(), `d:${entry.path}`)
                     : {})}
                   onClick={(ev) => {
-                    if (longPress.consumeFired()) return;
+                    if (longPress.consumeFired(`d:${entry.path}`)) return;
                     if (!showCheckboxes) {
                       onOpenFolder(entry.path);
                       return;
@@ -443,7 +443,7 @@ export function FileGrid({
                   onDoubleClick={() => {
                     if (isDesktopPointer()) onOpenFolder(entry.path);
                   }}
-                  className={`surface-card flex cursor-pointer select-none gap-2 transition-colors sm:min-h-[52px] sm:flex-row sm:items-center sm:gap-2 sm:py-2 sm:pl-3 sm:pr-1.5 ${
+                  className={`surface-card flex cursor-pointer touch-manipulation select-none gap-2 sm:min-h-[52px] sm:flex-row sm:items-center sm:gap-2 sm:py-2 sm:pl-3 sm:pr-1.5 ${
                     isOddLastMobile
                       ? 'col-span-2 min-h-[52px] flex-row items-center py-2 pl-3 pr-1.5 sm:col-span-1'
                       : 'flex-col p-2.5'
@@ -524,10 +524,10 @@ export function FileGrid({
                     ev.dataTransfer.effectAllowed = 'move';
                   }}
                   {...(showCheckboxes && !selectionMode
-                    ? longPress.bind(() => onToggleSelect?.(f.file_id), !isDesktopPointer())
+                    ? longPress.bind(() => onToggleSelect?.(f.file_id), !isDesktopPointer(), `f:${f.file_id}`)
                     : {})}
                   onClick={(ev) => {
-                    if (longPress.consumeFired()) return;
+                    if (longPress.consumeFired(`f:${f.file_id}`)) return;
                     if (!showCheckboxes) {
                       onOpenFile(f);
                       return;
@@ -545,7 +545,7 @@ export function FileGrid({
                   onDoubleClick={() => {
                     if (isDesktopPointer()) onOpenFile(f);
                   }}
-                  className={`surface-card flex cursor-pointer select-none flex-col gap-2 p-2.5 transition-colors sm:p-3 ${
+                  className={`surface-card flex cursor-pointer touch-manipulation select-none flex-col gap-2 p-2.5 sm:p-3 ${
                     isSelected
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
                       : isStar

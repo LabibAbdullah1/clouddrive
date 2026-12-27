@@ -351,14 +351,14 @@ export function FileTable({
               <li
                 key={`m-dir:${entry.path}`}
                 {...(showCheckboxes && onToggleSelectFolder && !selectionMode
-                  ? longPress.bind(() => onToggleSelectFolder(entry.path), true)
+                  ? longPress.bind(() => onToggleSelectFolder(entry.path), true, `d:${entry.path}`)
                   : {})}
                 onClick={() => {
-                  if (longPress.consumeFired()) return;
+                  if (longPress.consumeFired(`d:${entry.path}`)) return;
                   if (selectionMode) onToggleSelectFolder?.(entry.path);
                   else onOpenFolder(entry.path);
                 }}
-                className={`flex cursor-pointer select-none items-center gap-2 rounded-[var(--radius-sm)] px-3 py-3 transition-colors ${
+                className={`flex cursor-pointer touch-manipulation select-none items-center gap-2 rounded-[var(--radius-sm)] px-3 py-3 ${
                   isFolderSelected ? 'bg-[var(--accent-soft)]' : 'bg-[var(--surface)]'
                 }`}
               >
@@ -398,14 +398,14 @@ export function FileTable({
             <li
               key={`m-file:${f.file_id}`}
               {...(showCheckboxes && !selectionMode
-                ? longPress.bind(() => onToggleSelect?.(f.file_id), true)
+                ? longPress.bind(() => onToggleSelect?.(f.file_id), true, `f:${f.file_id}`)
                 : {})}
               onClick={() => {
-                if (longPress.consumeFired()) return;
+                if (longPress.consumeFired(`f:${f.file_id}`)) return;
                 if (selectionMode) onToggleSelect?.(f.file_id);
                 else onOpenFile(f);
               }}
-              className={`flex cursor-pointer select-none items-center gap-2 rounded-[var(--radius-sm)] px-3 py-3 transition-colors ${
+              className={`flex cursor-pointer touch-manipulation select-none items-center gap-2 rounded-[var(--radius-sm)] px-3 py-3 ${
                 isSelected ? 'bg-[var(--accent-soft)]' : isStar ? 'bg-[var(--warn-soft)]/60' : 'bg-[var(--surface)]'
               }`}
             >

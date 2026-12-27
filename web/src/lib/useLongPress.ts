@@ -1,14 +1,16 @@
 import { useRef } from 'react';
 
-const LONG_PRESS_MS = 450;
+const LONG_PRESS_MS = 280;
 const MOVE_TOLERANCE_PX = 10;
+const SUPPRESS_CLICK_WINDOW_MS = 350;
 
 export function createLongPressHandlers() {
   return {
     timer: null as ReturnType<typeof setTimeout> | null,
     startX: 0,
     startY: 0,
-    fired: false,
+    firedAt: 0,
+    targetKey: '',
   };
 }
 
@@ -22,18 +24,20 @@ export function useLongPressController() {
     }
   };
 
-  const bind = (onLongPress: () => void, enabled = true) => ({
+  const bind = (onLongPress: () => void, enabled = true, targetKey = '') => ({
     onTouchStart: (ev: React.TouchEvent) => {
       if (!enabled || ev.touches.length !== 1) return;
       clear();
-      stateRef.current.fired = false;
+      // Always reset any stale fired state on a fresh touch so subsequent taps are never swallowed.
+      stateRef.current.firedAt = 0;
+      stateRef.current.targetKey = targetKey;
       stateRef.current.startX = ev.touches[0].clientX;
       stateRef.current.startY = ev.touches[0].clientY;
       stateRef.current.timer = setTimeout(() => {
-        stateRef.current.fired = true;
+        stateRef.current.firedAt = Date.now();
         stateRef.current.timer = null;
         try {
-          navigator.vibrate?.(18);
+          navigator.vibrate?.(10);
         } catch {
           // Ignore unsupported vibrate API.
         }
@@ -51,16 +55,19 @@ export function useLongPressController() {
     onTouchEnd: () => clear(),
     onTouchCancel: () => clear(),
     onContextMenu: (ev: React.MouseEvent) => {
-      if (enabled && stateRef.current.fired) ev.preventDefault();
+      if (enabled && stateRef.current.firedAt > 0 && Date.now() - stateRef.current.firedAt < SUPPRESS_CLICK_WINDOW_MS) {
+        ev.preventDefault();
+      }
     },
   });
 
-  const consumeFired = (): boolean => {
-    if (stateRef.current.fired) {
-      stateRef.current.fired = false;
-      return true;
-    }
-    return false;
+  const consumeFired = (targetKey = ''): boolean => {
+    const { firedAt, targetKey: firedKey } = stateRef.current;
+    if (firedAt === 0) return false;
+    stateRef.current.firedAt = 0;
+    stateRef.current.targetKey = '';
+    if (targetKey && firedKey && targetKey !== firedKey) return false;
+    return Date.now() - firedAt < SUPPRESS_CLICK_WINDOW_MS;
   };
 
   return { bind, consumeFired };
