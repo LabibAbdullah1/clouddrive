@@ -13,8 +13,9 @@ import {
   type ZipEntryItem,
 } from '../lib/api';
 import { baseName, fileExtension, formatBytes, formatDate, previewKind } from '../lib/format';
-import { IconChevronRight, IconDownload, IconRestore } from '../lib/icons';
+import { IconChevronRight, IconDownload, IconMaximize, IconRestore } from '../lib/icons';
 import type { FileItem } from '../lib/types';
+import { MediaLightbox } from './MediaLightbox';
 import { ModalFrame } from './Modals';
 
 function parseCSV(raw: string): string[][] {
@@ -123,6 +124,7 @@ export function ViewerModal({
   const [error, setError] = useState('');
   const [blobUrl, setBlobUrl] = useState('');
   const [mediaBuffering, setMediaBuffering] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [text, setText] = useState('');
   const [initialText, setInitialText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -268,6 +270,7 @@ export function ViewerModal({
     kind === 'docx' || kind === 'xlsx' ? ' · Preview baca saja' : ''
   }`;
   const showSaveBtn = kind === 'text' && canEdit && onSaveText && tab !== 'history' && tab !== 'comments';
+  const showFullscreenBtn = (kind === 'image' || kind === 'video') && Boolean(blobUrl);
   const showTabs = isMD || isCSV || enableVersions;
 
   return (
@@ -346,9 +349,19 @@ export function ViewerModal({
               {saving ? 'Menyimpan...' : dirty ? 'Simpan perubahan' : 'Simpan'}
             </button>
           )}
+          {showFullscreenBtn && (
+            <button
+              type="button"
+              className="btn min-h-[42px] px-3 text-xs sm:min-h-[34px]"
+              onClick={() => setLightboxOpen(true)}
+            >
+              <IconMaximize size={15} />
+              <span>Layar penuh</span>
+            </button>
+          )}
           <button
             type="button"
-            className={`btn min-h-[42px] px-3 text-xs sm:min-h-[34px] ${showSaveBtn ? '' : 'w-full sm:w-auto'}`}
+            className={`btn min-h-[42px] px-3 text-xs sm:min-h-[34px] ${showSaveBtn || showFullscreenBtn ? '' : 'w-full sm:w-auto'}`}
             onClick={() => onDownload(file)}
           >
             <IconDownload size={15} />
@@ -497,9 +510,14 @@ export function ViewerModal({
 
       {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'image' && blobUrl && (
         <div className="flex flex-col gap-2">
-          <div className="flex justify-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-2">
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(true)}
+            aria-label="Buka gambar layar penuh"
+            className="flex cursor-zoom-in justify-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-2"
+          >
             <img src={blobUrl} alt={title} className="max-h-[64dvh] w-auto max-w-full object-contain" />
-          </div>
+          </button>
           {(onPrev || onNext) && (
             <div className="flex items-center justify-between gap-2">
               <button
@@ -675,6 +693,19 @@ export function ViewerModal({
           spellCheck={false}
           aria-label={`Isi file ${title}`}
           className="mono h-[62dvh] w-full resize-y rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-[13px] leading-relaxed text-[var(--text)]"
+        />
+      )}
+
+      {lightboxOpen && (kind === 'image' || kind === 'video') && blobUrl && (
+        <MediaLightbox
+          kind={kind}
+          src={blobUrl}
+          title={title}
+          galleryLabel={kind === 'image' ? galleryLabel : undefined}
+          onPrev={kind === 'image' ? onPrev : undefined}
+          onNext={kind === 'image' ? onNext : undefined}
+          onDownload={() => onDownload(file)}
+          onClose={() => setLightboxOpen(false)}
         />
       )}
     </ModalFrame>

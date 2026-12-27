@@ -1,0 +1,252 @@
+import { useEffect, useRef, useState } from 'react';
+import { IconChevronRight, IconClose, IconDownload, IconRotate } from '../lib/icons';
+
+type OrientationWithLock = ScreenOrientation & {
+  lock?: (orientation: 'landscape' | 'portrait' | 'any') => Promise<void>;
+  unlock?: () => void;
+};
+
+type WebkitVideo = HTMLVideoElement & {
+  webkitEnterFullscreen?: () => void;
+};
+
+export function MediaLightbox({
+  kind,
+  src,
+  title,
+  galleryLabel,
+  onPrev,
+  onNext,
+  onDownload,
+  onClose,
+}: {
+  kind: 'image' | 'video';
+  src: string;
+  title: string;
+  galleryLabel?: string;
+  onPrev?: () => void;
+  onNext?: () => void;
+  onDownload: () => void;
+  onClose: () => void;
+}) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const [chromeVisible, setChromeVisible] = useState(true);
+  const [dragX, setDragX] = useState(0);
+  const [rotationDeg, setRotationDeg] = useState(0);
+  const [landscapeLocked, setLandscapeLocked] = useState(false);
+
+  // Reset image rotation when switching gallery items.
+  useEffect(() => {
+    setRotationDeg(0);
+    setDragX(0);
+  }, [src]);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.stopPropagation();
+        onClose();
+      } else if (kind === 'image' && ev.key === 'ArrowLeft' && onPrev) {
+        ev.preventDefault();
+        onPrev();
+      } else if (kind === 'image' && ev.key === 'ArrowRight' && onNext) {
+        ev.preventDefault();
+        onNext();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      const orient = screen.orientation as OrientationWithLock | undefined;
+      if (orient?.unlock) {
+        try {
+          orient.unlock();
+        } catch {
+          // Ignore unlock errors on unsupported browsers.
+        }
+      }
+    };
+  }, [kind, onPrev, onNext, onClose]);
+
+  const handleRotate = async () => {
+    const orient = screen.orientation as OrientationWithLock | undefined;
+    try {
+      if (!document.fullscreenElement) {
+        if (kind === 'video' && videoRef.current) {
+          const v = videoRef.current as WebkitVideo;
+          if (v.requestFullscreen) await v.requestFullscreen();
+          else if (v.webkitEnterFullscreen) {
+            v.webkitEnterFullscreen();
+            return;
+          }
+        } else if (rootRef.current?.requestFullscreen) {
+          await rootRef.current.requestFullscreen();
+        }
+      }
+      if (orient?.lock) {
+        if (!landscapeLocked) {
+          await orient.lock('landscape');
+          setLandscapeLocked(true);
+          return;
+        }
+        orient.unlock?.();
+        setLandscapeLocked(false);
+        return;
+      }
+    } catch {
+      // Fallback below for browsers that disallow orientation.lock (e.g. iOS Safari / desktop).
+    }
+    if (kind === 'image') {
+      setRotationDeg((d) => (d + 90) % 360);
+    }
+  };
+
+  const handleTouchStart = (ev: React.TouchEvent) => {
+    if (kind !== 'image' || ev.touches.length !== 1) return;
+    touchStartRef.current = { x: ev.touches[0].clientX, y: ev.touches[0].clientY };
+  };
+
+  const handleTouchMove = (ev: React.TouchEvent) => {
+    if (!touchStartRef.current || kind !== 'image' || ev.touches.length !== 1) return;
+    const dx = ev.touches[0].clientX - touchStartRef.current.x;
+    const dy = ev.touches[0].clientY - touchStartRef.current.y;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      setDragX(dx * 0.45);
+    }
+  };
+
+  const handleTouchEnd = (ev: React.TouchEvent) => {
+    if (!touchStartRef.current || kind !== 'image') {
+      touchStartRef.current = null;
+      setDragX(0);
+      return;
+    }
+    const endTouch = ev.changedTouches[0];
+    const dx = endTouch.clientX - touchStartRef.current.x;
+    const dy = endTouch.clientY - touchStartRef.current.y;
+    touchStartRef.current = null;
+    setDragX(0);
+
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0 && onNext) onNext();
+      else if (dx > 0 && onPrev) onPrev();
+    }
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Tampilan penuh ${title}`}
+      className="fixed inset-0 z-[60] flex h-dvh w-dvw flex-col bg-black text-white select-none"
+    >
+      {/* Top overlay bar */}
+      <div
+        className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 to-transparent px-3 pt-3 pb-6 transition-opacity duration-150 ${
+          chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
+        }`}
+      >
+        <div className="min-w-0 flex-1 pl-1">
+          <p className="m-0 truncate text-sm font-medium text-white">{title}</p>
+          {galleryLabel && (
+            <p className="m-0 tabular-nums text-xs text-white/75">{galleryLabel}</p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 active:scale-95"
+            onClick={() => void handleRotate()}
+            aria-label="Putar ke mode landscape"
+            title="Rotasi / Layar penuh"
+          >
+            <IconRotate size={19} />
+          </button>
+          <button
+            type="button"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 active:scale-95"
+            onClick={onDownload}
+            aria-label="Download file"
+            title="Download"
+          >
+            <IconDownload size={19} />
+          </button>
+          <button
+            type="button"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 active:scale-95"
+            onClick={onClose}
+            aria-label="Tutup tampilan penuh"
+            title="Tutup"
+          >
+            <IconClose size={20} />
+          </button>
+        </div>
+      </div>
+
+      {/* Media stage */}
+      <div
+        className="flex flex-1 items-center justify-center overflow-hidden"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onClick={() => {
+          if (kind === 'image') setChromeVisible((v) => !v);
+        }}
+      >
+        {kind === 'image' ? (
+          <img
+            src={src}
+            alt={title}
+            draggable={false}
+            style={{
+              transform: `translateX(${dragX}px) rotate(${rotationDeg}deg)`,
+              transition: dragX === 0 ? 'transform 180ms ease-out' : 'none',
+            }}
+            className="max-h-full max-w-full object-contain"
+          />
+        ) : (
+          <video
+            ref={videoRef}
+            src={src}
+            controls
+            playsInline
+            preload="metadata"
+            className="max-h-full max-w-full bg-black"
+          />
+        )}
+      </div>
+
+      {/* Desktop / optional tap navigation arrows */}
+      {kind === 'image' && chromeVisible && onPrev && (
+        <button
+          type="button"
+          onClick={(ev) => {
+            ev.stopPropagation();
+            onPrev();
+          }}
+          aria-label="Gambar sebelumnya"
+          className="absolute top-1/2 left-3 z-20 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/80"
+        >
+          <IconChevronRight size={22} className="rotate-180" />
+        </button>
+      )}
+      {kind === 'image' && chromeVisible && onNext && (
+        <button
+          type="button"
+          onClick={(ev) => {
+            ev.stopPropagation();
+            onNext();
+          }}
+          aria-label="Gambar berikutnya"
+          className="absolute top-1/2 right-3 z-20 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/80"
+        >
+          <IconChevronRight size={22} />
+        </button>
+      )}
+    </div>
+  );
+}
