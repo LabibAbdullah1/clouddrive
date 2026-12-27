@@ -300,49 +300,51 @@ export function App() {
         }
       }}
     >
-      {section === 'drive' && (
-        <DrivePage
-          files={files}
-          loading={filesLoading}
-          error={filesError}
-          viewMode={viewMode}
-          onChangeViewMode={handleViewMode}
-          onRefresh={async () => {
-            await Promise.all([refreshFiles(), refreshTrash()]);
-          }}
-          onCreatedShare={refreshShares}
-        />
-      )}
-      {section === 'shared-with-me' && <SharedWithMePage />}
-      {section === 'shares' && (
-        <SharesPage
-          shares={shares}
-          loading={sharesLoading}
-          error={sharesError}
-          onRefresh={refreshShares}
-        />
-      )}
-      {section === 'trash' && (
-        <TrashPage
-          items={trash}
-          loading={trashLoading}
-          error={trashError}
-          onRefresh={async () => {
-            await Promise.all([refreshTrash(), refreshFiles()]);
-          }}
-        />
-      )}
-      {section === 'security' && <SecurityPage />}
-      {section === 'users' && me?.role === 'superadmin' && (
-        <UsersPage
-          me={me}
-          users={users}
-          loading={usersLoading}
-          error={usersError}
-          onRefresh={refreshUsers}
-        />
-      )}
-      {section === 'audit' && me?.role === 'superadmin' && <AuditPage />}
+      <div key={section} className="page-enter">
+        {section === 'drive' && (
+          <DrivePage
+            files={files}
+            loading={filesLoading}
+            error={filesError}
+            viewMode={viewMode}
+            onChangeViewMode={handleViewMode}
+            onRefresh={async () => {
+              await Promise.all([refreshFiles(), refreshTrash()]);
+            }}
+            onCreatedShare={refreshShares}
+          />
+        )}
+        {section === 'shared-with-me' && <SharedWithMePage />}
+        {section === 'shares' && (
+          <SharesPage
+            shares={shares}
+            loading={sharesLoading}
+            error={sharesError}
+            onRefresh={refreshShares}
+          />
+        )}
+        {section === 'trash' && (
+          <TrashPage
+            items={trash}
+            loading={trashLoading}
+            error={trashError}
+            onRefresh={async () => {
+              await Promise.all([refreshTrash(), refreshFiles()]);
+            }}
+          />
+        )}
+        {section === 'security' && <SecurityPage />}
+        {section === 'users' && me?.role === 'superadmin' && (
+          <UsersPage
+            me={me}
+            users={users}
+            loading={usersLoading}
+            error={usersError}
+            onRefresh={refreshUsers}
+          />
+        )}
+        {section === 'audit' && me?.role === 'superadmin' && <AuditPage />}
+      </div>
       {pwOpen && (
         <ModalFrame title="Ganti password" onClose={() => setPwOpen(false)}>
           <form

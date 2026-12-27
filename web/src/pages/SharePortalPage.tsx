@@ -427,7 +427,7 @@ export function SharePortalPage({
       </header>
 
       <main className="w-full flex-1 px-3 pt-[72px] pb-24 sm:px-5 sm:pt-[76px] lg:px-7">
-        {loading && <LoadingState message="Memuat konten bersama..." />}
+        {loading && <LoadingState message="Memuat konten bersama..." variant={viewMode} />}
         {!loading && error && <ErrorState message={error} onRetry={() => void load()} />}
 
         {!loading && !error && !isFolder && singleFile && (
@@ -498,52 +498,43 @@ export function SharePortalPage({
               </div>
 
               <div className="flex flex-col gap-2 sm:items-end">
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={shareUrl(cfg, '/zip', cwd ? { sub: cwd } : undefined)}
-                    className="btn no-underline"
-                  >
-                    <IconDownload size={16} />
-                    <span>Download ZIP</span>
-                  </a>
-                  {canEdit && (
-                    <>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        multiple
-                        hidden
-                        onChange={(ev) => {
-                          if (ev.target.files?.length) handleUpload(ev.target.files);
-                          ev.currentTarget.value = '';
-                        }}
-                      />
-                      <CreateActionMenu
-                        onUploadFile={() => fileInputRef.current?.click()}
-                        onNewFolder={() => {
-                          setModalError('');
-                          setNewFolderOpen(true);
-                        }}
-                        onNewFile={() => {
-                          setModalError('');
-                          setNewFileOpen(true);
-                        }}
-                        selection={
-                          totalSelectedCount > 0
-                            ? {
-                                count: totalSelectedCount,
-                                fileCount: selectedFiles.length,
-                                busy: bulkBusy,
-                                onClear: clearSelection,
-                                onDownload: () => void handleBulkDownload(),
-                                onDelete: canEdit ? () => setBulkDeleting(true) : undefined,
-                              }
-                            : undefined
-                        }
-                      />
-                    </>
-                  )}
-                </div>
+                {canEdit && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      hidden
+                      onChange={(ev) => {
+                        if (ev.target.files?.length) handleUpload(ev.target.files);
+                        ev.currentTarget.value = '';
+                      }}
+                    />
+                    <CreateActionMenu
+                      onUploadFile={() => fileInputRef.current?.click()}
+                      onNewFolder={() => {
+                        setModalError('');
+                        setNewFolderOpen(true);
+                      }}
+                      onNewFile={() => {
+                        setModalError('');
+                        setNewFileOpen(true);
+                      }}
+                      selection={
+                        totalSelectedCount > 0
+                          ? {
+                              count: totalSelectedCount,
+                              fileCount: selectedFiles.length,
+                              busy: bulkBusy,
+                              onClear: clearSelection,
+                              onDownload: () => void handleBulkDownload(),
+                              onDelete: canEdit ? () => setBulkDeleting(true) : undefined,
+                            }
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
 
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">

@@ -40,7 +40,7 @@ export function SharedWithMePage() {
         </button>
       </div>
 
-      {loading && <LoadingState message="Memuat item yang dibagikan ke Anda..." />}
+      {loading && <LoadingState message="Memuat item yang dibagikan ke Anda..." variant="cards" />}
       {!loading && error && <ErrorState message={error} onRetry={() => void load()} />}
       {!loading && !error && items.length === 0 && (
         <EmptyState

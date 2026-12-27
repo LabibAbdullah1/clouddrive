@@ -44,7 +44,7 @@ export function SharesPage({
         </button>
       </div>
 
-      {loading && <LoadingState message="Memuat daftar link berbagi..." />}
+      {loading && <LoadingState message="Memuat daftar link berbagi..." variant="cards" />}
       {!loading && error && <ErrorState message={error} onRetry={() => void onRefresh()} />}
       {!loading && !error && shares.length === 0 && (
         <EmptyState

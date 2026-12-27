@@ -951,7 +951,7 @@ export function DrivePage({
         />
       </div>
 
-      {loading && <LoadingState message="Memuat daftar file..." />}
+      {loading && <LoadingState message="Memuat daftar file..." variant={viewMode} />}
       {!loading && error && <ErrorState message={error} onRetry={() => void onRefresh()} />}
       {!loading && !error && entries.length === 0 && (
         <EmptyState
