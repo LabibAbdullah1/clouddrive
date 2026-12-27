@@ -16,9 +16,9 @@ export interface FabSelectionActions {
   fileCount: number;
   busy?: boolean;
   onDownload: () => void;
-  onCut: () => void;
-  onCopy: () => void;
-  onDelete: () => void;
+  onCut?: () => void;
+  onCopy?: () => void;
+  onDelete?: () => void;
   onClear: () => void;
 }
 
@@ -97,15 +97,21 @@ export function CreateActionMenu({
         ...(selection.fileCount > 0
           ? [{
               key: 'download',
-              label: selection.fileCount > 1 ? 'Download ZIP' : 'Download',
+              label: selection.fileCount > 1 ? 'Download' : 'Download',
               icon: IconDownload,
               danger: false,
               run: selection.onDownload,
             }]
           : []),
-        { key: 'cut', label: 'Potong (Pindahkan)', icon: IconFolderMove, danger: false, run: selection.onCut },
-        { key: 'copy', label: 'Salin', icon: IconCopy, danger: false, run: selection.onCopy },
-        { key: 'delete', label: 'Hapus', icon: IconTrash, danger: true, run: selection.onDelete },
+        ...(selection.onCut
+          ? [{ key: 'cut', label: 'Potong (Pindahkan)', icon: IconFolderMove, danger: false, run: selection.onCut }]
+          : []),
+        ...(selection.onCopy
+          ? [{ key: 'copy', label: 'Salin', icon: IconCopy, danger: false, run: selection.onCopy }]
+          : []),
+        ...(selection.onDelete
+          ? [{ key: 'delete', label: 'Hapus', icon: IconTrash, danger: true, run: selection.onDelete }]
+          : []),
         { key: 'clear', label: 'Batal pilih', icon: IconClose, danger: false, run: selection.onClear },
       ]
     : [];

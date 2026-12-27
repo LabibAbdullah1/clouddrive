@@ -43,6 +43,7 @@ import type {
   UploadProgressItem,
   ViewMode,
 } from '../lib/types';
+import { BulkActionBar } from '../components/BulkActionBar';
 import { CreateActionMenu } from '../components/CreateActionMenu';
 import { CustomSelect } from '../components/CustomSelect';
 import { FileGrid } from '../components/FileGrid';
@@ -155,6 +156,10 @@ export function SharePortalPage({
   const [deletingFolder, setDeletingFolder] = useState<string | null>(null);
   const [modalBusy, setModalBusy] = useState(false);
   const [modalError, setModalError] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [selectedFolders, setSelectedFolders] = useState<Set<string>>(() => new Set());
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [hasToken, setHasToken] = useState(() => Boolean(getToken()));
   const [savedNotice, setSavedNotice] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -169,6 +174,8 @@ export function SharePortalPage({
   const canEdit = permission === 'editor';
 
   const changeCwd = useCallback((next: string, push = true) => {
+    setSelectedIds(new Set());
+    setSelectedFolders(new Set());
     setCwd(next);
     try {
       sessionStorage.setItem(shareCwdKey, next);
@@ -249,6 +256,72 @@ export function SharePortalPage({
   );
   const viewingMediaIdx = viewing ? galleryMedia.findIndex((f) => f.file_id === viewing.file_id) : -1;
   const crumbs = cwd ? cwd.split('/') : [];
+
+  const selectedFiles = useMemo(
+    () => files.filter((f) => selectedIds.has(f.file_id)),
+    [files, selectedIds],
+  );
+  const selectedFolderList = useMemo(() => Array.from(selectedFolders), [selectedFolders]);
+  const totalSelectedCount = selectedFiles.length + selectedFolderList.length;
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+    setSelectedFolders(new Set());
+  };
+
+  const toggleSelect = (fileId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fileId)) next.delete(fileId);
+      else next.add(fileId);
+      return next;
+    });
+  };
+
+  const toggleSelectFolder = (folderPath: string) => {
+    setSelectedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderPath)) next.delete(folderPath);
+      else next.add(folderPath);
+      return next;
+    });
+  };
+
+  const selectSingleFile = (fileId: string) => {
+    setSelectedIds(new Set([fileId]));
+    setSelectedFolders(new Set());
+  };
+
+  const selectSingleFolder = (folderPath: string) => {
+    setSelectedFolders(new Set([folderPath]));
+    setSelectedIds(new Set());
+  };
+
+  const toggleSelectAll = (fileIds: string[], folderPaths: string[], checked: boolean) => {
+    if (!checked) {
+      clearSelection();
+      return;
+    }
+    setSelectedIds(new Set(fileIds));
+    setSelectedFolders(new Set(folderPaths));
+  };
+
+  const handleBulkDownload = async () => {
+    if (selectedFiles.length === 0) return;
+    if (selectedFiles.length === 1) {
+      downloadFile(selectedFiles[0]);
+      return;
+    }
+    for (const f of selectedFiles) {
+      const a = document.createElement('a');
+      a.href = shareUrl(cfg, '/download', { file_id: f.file_id });
+      a.download = baseName(f.rel_path);
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  };
 
   const downloadFile = (file?: FileItem) => {
     const href = isFolder && file
@@ -424,69 +497,111 @@ export function SharePortalPage({
                 </nav>
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                <a
-                  href={shareUrl(cfg, '/zip', cwd ? { sub: cwd } : undefined)}
-                  className="btn no-underline"
-                >
-                  <IconDownload size={16} />
-                  <span>Download ZIP</span>
-                </a>
-                {canEdit && (
-                  <>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      hidden
-                      onChange={(ev) => {
-                        if (ev.target.files?.length) handleUpload(ev.target.files);
-                        ev.currentTarget.value = '';
-                      }}
+              <div className="flex flex-col gap-2 sm:items-end">
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={shareUrl(cfg, '/zip', cwd ? { sub: cwd } : undefined)}
+                    className="btn no-underline"
+                  >
+                    <IconDownload size={16} />
+                    <span>Download ZIP</span>
+                  </a>
+                  {canEdit && (
+                    <>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        multiple
+                        hidden
+                        onChange={(ev) => {
+                          if (ev.target.files?.length) handleUpload(ev.target.files);
+                          ev.currentTarget.value = '';
+                        }}
+                      />
+                      <CreateActionMenu
+                        onUploadFile={() => fileInputRef.current?.click()}
+                        onNewFolder={() => {
+                          setModalError('');
+                          setNewFolderOpen(true);
+                        }}
+                        onNewFile={() => {
+                          setModalError('');
+                          setNewFileOpen(true);
+                        }}
+                        selection={
+                          totalSelectedCount > 0
+                            ? {
+                                count: totalSelectedCount,
+                                fileCount: selectedFiles.length,
+                                busy: bulkBusy,
+                                onClear: clearSelection,
+                                onDownload: () => void handleBulkDownload(),
+                                onDelete: canEdit ? () => setBulkDeleting(true) : undefined,
+                              }
+                            : undefined
+                        }
+                      />
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                    <CustomSelect<TypeFilter>
+                      compact
+                      value={typeFilter}
+                      onChange={setTypeFilter}
+                      ariaLabel="Filter tipe file"
+                      options={SHARE_FILTER_OPTIONS}
                     />
-                    <CreateActionMenu
-                      onUploadFile={() => fileInputRef.current?.click()}
-                      onNewFolder={() => {
-                        setModalError('');
-                        setNewFolderOpen(true);
-                      }}
-                      onNewFile={() => {
-                        setModalError('');
-                        setNewFileOpen(true);
-                      }}
+                    <CustomSelect<SortKey>
+                      compact
+                      value={sortBy}
+                      onChange={setSortBy}
+                      ariaLabel="Urutkan daftar"
+                      options={SORT_OPTIONS}
                     />
-                  </>
-                )}
-                <CustomSelect<TypeFilter>
-                  compact
-                  value={typeFilter}
-                  onChange={setTypeFilter}
-                  ariaLabel="Filter tipe file"
-                  options={SHARE_FILTER_OPTIONS}
-                />
-                <CustomSelect<SortKey>
-                  compact
-                  value={sortBy}
-                  onChange={setSortBy}
-                  ariaLabel="Urutkan daftar"
-                  options={SORT_OPTIONS}
-                />
-                <button
-                  type="button"
-                  className={`btn px-3 ${viewMode === 'list' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : ''}`}
-                  onClick={() => setViewMode('list')}
-                  aria-label="Tampilan daftar"
-                >
-                  <IconList size={17} />
-                </button>
-                <button
-                  type="button"
-                  className={`btn px-3 ${viewMode === 'grid' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : ''}`}
-                  onClick={() => setViewMode('grid')}
-                  aria-label="Tampilan grid"
-                >
-                  <IconGrid size={17} />
-                </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 sm:justify-start">
+                    <span className="tabular-nums text-xs text-[var(--text-muted)] sm:hidden">
+                      {entries.length} item
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Mode tampilan"
+                      className="inline-flex shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)]"
+                    >
+                      <button
+                        type="button"
+                        className={`inline-flex min-h-[38px] min-w-[42px] items-center justify-center px-3 transition-colors ${
+                          viewMode === 'list'
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]'
+                        }`}
+                        onClick={() => setViewMode('list')}
+                        aria-pressed={viewMode === 'list'}
+                        aria-label="Tampilan daftar"
+                        title="Tampilan daftar"
+                      >
+                        <IconList size={17} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`inline-flex min-h-[38px] min-w-[42px] items-center justify-center border-l border-[var(--border)] px-3 transition-colors ${
+                          viewMode === 'grid'
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]'
+                        }`}
+                        onClick={() => setViewMode('grid')}
+                        aria-pressed={viewMode === 'grid'}
+                        aria-label="Tampilan grid"
+                        title="Tampilan grid"
+                      >
+                        <IconGrid size={17} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -494,6 +609,45 @@ export function SharePortalPage({
               items={uploads}
               onDismiss={(id) => setUploads((prev) => prev.filter((u) => u.id !== id))}
             />
+
+            <div className="pointer-events-none fixed bottom-6 left-1/2 z-40 hidden w-full max-w-[92vw] -translate-x-1/2 flex-col items-center gap-2 sm:flex">
+              <BulkActionBar
+                count={totalSelectedCount}
+                fileCount={selectedFiles.length}
+                canEdit={canEdit}
+                busy={bulkBusy}
+                onClear={clearSelection}
+                onDownload={() => void handleBulkDownload()}
+                onDelete={canEdit ? () => setBulkDeleting(true) : undefined}
+              />
+            </div>
+
+            {!canEdit && totalSelectedCount > 0 && (
+              <div className="safe-pb fixed inset-x-3 bottom-4 z-40 flex items-center justify-between gap-2 rounded-2xl border border-[var(--accent)]/40 bg-[var(--surface)] px-4 py-2.5 shadow-[var(--shadow-overlay)] sm:hidden">
+                <span className="text-sm font-semibold text-[var(--accent)]">
+                  {totalSelectedCount} dipilih
+                </span>
+                <div className="flex items-center gap-2">
+                  {selectedFiles.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-primary min-h-[40px] px-3 text-xs"
+                      onClick={() => void handleBulkDownload()}
+                    >
+                      <IconDownload size={15} />
+                      <span>Download</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn min-h-[40px] px-3 text-xs"
+                    onClick={clearSelection}
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            )}
 
             {entries.length === 0 ? (
               <EmptyState
@@ -509,6 +663,13 @@ export function SharePortalPage({
                 entries={entries}
                 canEdit={canEdit}
                 canShare={false}
+                selectedIds={selectedIds}
+                selectedFolders={selectedFolders}
+                onToggleSelect={toggleSelect}
+                onToggleSelectFolder={toggleSelectFolder}
+                onSelectSingleFile={selectSingleFile}
+                onSelectSingleFolder={selectSingleFolder}
+                onToggleSelectAll={toggleSelectAll}
                 onOpenFolder={(fp) => changeCwd(fp)}
                 onOpenFile={setViewing}
                 onDownload={downloadFile}
@@ -522,6 +683,12 @@ export function SharePortalPage({
                 entries={entries}
                 canEdit={canEdit}
                 canShare={false}
+                selectedIds={selectedIds}
+                selectedFolders={selectedFolders}
+                onToggleSelect={toggleSelect}
+                onToggleSelectFolder={toggleSelectFolder}
+                onSelectSingleFile={selectSingleFile}
+                onSelectSingleFolder={selectSingleFolder}
                 loadThumbUrl={async (f) =>
                   isFolder
                     ? shareUrl(cfg, '/download', { file_id: f.file_id, inline: '1' })
@@ -803,6 +970,37 @@ export function SharePortalPage({
               setModalError(err instanceof Error ? err.message : 'Gagal menghapus folder.');
             } finally {
               setModalBusy(false);
+            }
+          }}
+        />
+      )}
+
+      {bulkDeleting && (
+        <ConfirmModal
+          title={`Hapus ${totalSelectedCount} item terpilih?`}
+          message="Semua file dan isi folder yang dipilih akan dihapus dari folder bersama ini."
+          confirmLabel="Hapus"
+          danger
+          busy={bulkBusy}
+          error={modalError}
+          onClose={() => setBulkDeleting(false)}
+          onConfirm={async () => {
+            setBulkBusy(true);
+            setModalError('');
+            try {
+              for (const f of selectedFiles) {
+                await shareDeleteFile(cfg, f.file_id);
+              }
+              for (const fp of selectedFolderList) {
+                await shareDeleteFolder(cfg, fp);
+              }
+              setBulkDeleting(false);
+              clearSelection();
+              await load();
+            } catch (err) {
+              setModalError(err instanceof Error ? err.message : 'Gagal menghapus item terpilih.');
+            } finally {
+              setBulkBusy(false);
             }
           }}
         />
