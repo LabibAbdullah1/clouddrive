@@ -170,7 +170,13 @@ export function DrivePage({
   onRefresh: () => Promise<void>;
   onCreatedShare: () => Promise<void>;
 }) {
-  const [cwd, setCwd] = useState('');
+  const [cwd, setCwd] = useState(() => {
+    try {
+      return sessionStorage.getItem('cd_drive_cwd') || '';
+    } catch {
+      return '';
+    }
+  });
   const [query, setQuery] = useState('');
   const [dragActive, setDragActive] = useState(false);
   const [uploads, setUploads] = useState<UploadProgressItem[]>([]);
@@ -294,26 +300,32 @@ export function DrivePage({
     setCwd(next);
     setQuery('');
     clearSelection();
-    if (push) {
-      try {
-        window.history.pushState({ cd_section: 'drive', cd_cwd: next }, '');
-      } catch {
-        // Ignore history errors.
-      }
+    try {
+      sessionStorage.setItem('cd_drive_cwd', next);
+      if (push) window.history.pushState({ cd_section: 'drive', cd_cwd: next }, '');
+    } catch {
+      // Ignore history/storage errors.
     }
   };
 
   useEffect(() => {
     const onPop = (ev: PopStateEvent) => {
       const st = ev.state as { cd_section?: string; cd_cwd?: string } | null;
-      if (st && typeof st.cd_cwd === 'string') {
-        setCwd(st.cd_cwd);
+      const next =
+        st && typeof st.cd_cwd === 'string'
+          ? st.cd_cwd
+          : !st || !st.cd_section || st.cd_section === 'drive'
+            ? ''
+            : null;
+      if (next !== null) {
+        setCwd(next);
         setQuery('');
         clearSelection();
-      } else if (!st || !st.cd_section || st.cd_section === 'drive') {
-        setCwd('');
-        setQuery('');
-        clearSelection();
+        try {
+          sessionStorage.setItem('cd_drive_cwd', next);
+        } catch {
+          // Ignore storage errors.
+        }
       }
     };
     window.addEventListener('popstate', onPop);

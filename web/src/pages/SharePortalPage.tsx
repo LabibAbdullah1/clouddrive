@@ -134,7 +134,14 @@ export function SharePortalPage({
   const [knownFolders, setKnownFolders] = useState<string[]>([]);
   const [singleFile, setSingleFile] = useState<FileItem | null>(null);
   const [files, setFiles] = useState<FileItem[]>([]);
-  const [cwd, setCwd] = useState('');
+  const shareCwdKey = `cd_share_cwd:${cfg.token}`;
+  const [cwd, setCwd] = useState(() => {
+    try {
+      return sessionStorage.getItem(shareCwdKey) || '';
+    } catch {
+      return '';
+    }
+  });
   const [sortBy, setSortBy] = useState<SortKey>('type-asc');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -163,23 +170,28 @@ export function SharePortalPage({
 
   const changeCwd = useCallback((next: string, push = true) => {
     setCwd(next);
-    if (push) {
-      try {
-        window.history.pushState({ cd_share_cwd: next }, '');
-      } catch {
-        // Ignore history errors.
-      }
+    try {
+      sessionStorage.setItem(shareCwdKey, next);
+      if (push) window.history.pushState({ cd_share_cwd: next }, '');
+    } catch {
+      // Ignore history/storage errors.
     }
-  }, []);
+  }, [shareCwdKey]);
 
   useEffect(() => {
     const onPop = (ev: PopStateEvent) => {
       const st = ev.state as { cd_share_cwd?: string } | null;
-      setCwd(typeof st?.cd_share_cwd === 'string' ? st.cd_share_cwd : '');
+      const next = typeof st?.cd_share_cwd === 'string' ? st.cd_share_cwd : '';
+      setCwd(next);
+      try {
+        sessionStorage.setItem(shareCwdKey, next);
+      } catch {
+        // Ignore storage errors.
+      }
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, []);
+  }, [shareCwdKey]);
 
   const load = useCallback(async () => {
     setLoading(true);

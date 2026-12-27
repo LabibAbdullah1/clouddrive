@@ -13,7 +13,7 @@ import {
 import type { DirEntry, FileItem } from '../lib/types';
 import { useState } from 'react';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
-import { FileTypeIcon } from './FileTypeIcon';
+import { FileTypeIcon, FolderTypeIcon } from './FileTypeIcon';
 
 export const DRAG_ITEM_MIME = 'application/x-clouddrive-item';
 
@@ -232,7 +232,7 @@ export function FileTable({
                         onClick={() => onOpenFolder(entry.path)}
                         className="flex w-full min-w-0 items-center gap-2.5 text-left font-medium text-[var(--text)]"
                       >
-                        <IconFolder size={18} className="shrink-0 text-[var(--accent)]" />
+                        <FolderTypeIcon variant="inline" />
                         <span className="truncate">{entry.name}</span>
                       </button>
                     </td>
@@ -334,7 +334,7 @@ export function FileTable({
                   onClick={() => onOpenFolder(entry.path)}
                   className="flex min-w-0 flex-1 items-center gap-3 text-left"
                 >
-                  <IconFolder size={20} className="shrink-0 text-[var(--accent)]" />
+                  <FolderTypeIcon variant="inline" />
                   <div className="min-w-0 flex-1">
                     <p className="m-0 truncate text-[15px] font-medium text-[var(--text)]">
                       {entry.name}

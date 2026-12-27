@@ -1,4 +1,5 @@
 import { fileExtension } from '../lib/format';
+import { IconFolder } from '../lib/icons';
 
 interface IconMeta {
   bg: string;
@@ -20,28 +21,29 @@ const CODE_EXT = new Set([
 function classify(fileName: string): IconMeta {
   const ext = fileExtension(fileName);
   if (ext === 'md' || ext === 'markdown') {
-    return { bg: 'bg-[#eef2ff] dark:bg-[#1e2645]', fg: 'text-[#3730a3] dark:text-[#a5b4fc]', kind: 'md' };
+    return { bg: 'bg-[var(--accent-soft)]', fg: 'text-[var(--accent)]', kind: 'md' };
   }
   if (ZIP_EXT.has(ext)) {
-    return { bg: 'bg-[#fffaeb] dark:bg-[#33230c]', fg: 'text-[#b54708] dark:text-[#fdb022]', kind: 'zip' };
+    return { bg: 'bg-[var(--warn-soft)]', fg: 'text-[var(--warn)]', kind: 'zip' };
   }
   if (ext === 'pdf') {
-    return { bg: 'bg-[#fef3f2] dark:bg-[#3a1818]', fg: 'text-[#b42318] dark:text-[#f97066]', kind: 'pdf' };
+    return { bg: 'bg-[var(--danger-soft)]', fg: 'text-[var(--danger)]', kind: 'pdf' };
   }
   if (SHEET_EXT.has(ext)) {
-    return { bg: 'bg-[#ecfdf3] dark:bg-[#102a1d]', fg: 'text-[#067647] dark:text-[#47cd89]', kind: 'sheet' };
+    return { bg: 'bg-[var(--ok-soft)]', fg: 'text-[var(--ok)]', kind: 'sheet' };
   }
-  if (WORD_EXT.has(ext)) {
-    return { bg: 'bg-[var(--accent-soft)]', fg: 'text-[var(--accent)]', kind: 'word' };
-  }
-  if (IMAGE_EXT.has(ext)) {
-    return { bg: 'bg-[var(--accent-soft)]', fg: 'text-[var(--accent)]', kind: 'image' };
+  if (WORD_EXT.has(ext) || IMAGE_EXT.has(ext)) {
+    return {
+      bg: 'bg-[var(--accent-soft)]',
+      fg: 'text-[var(--accent)]',
+      kind: WORD_EXT.has(ext) ? 'word' : 'image',
+    };
   }
   if (VIDEO_EXT.has(ext)) {
-    return { bg: 'bg-[#f0fdfa] dark:bg-[#0f2c2a]', fg: 'text-[#0f766e] dark:text-[#5eead4]', kind: 'video' };
+    return { bg: 'bg-[var(--surface-subtle)]', fg: 'text-[var(--text)]', kind: 'video' };
   }
   if (AUDIO_EXT.has(ext)) {
-    return { bg: 'bg-[#f5f3ff] dark:bg-[#241c3d]', fg: 'text-[#6d28d9] dark:text-[#c4b5fd]', kind: 'audio' };
+    return { bg: 'bg-[var(--surface-subtle)]', fg: 'text-[var(--text)]', kind: 'audio' };
   }
   if (CODE_EXT.has(ext)) {
     return { bg: 'bg-[var(--surface-subtle)]', fg: 'text-[var(--text)]', kind: 'code' };
@@ -142,6 +144,21 @@ function Glyph({ kind, size }: { kind: IconMeta['kind']; size: number }) {
         </svg>
       );
   }
+}
+
+export function FolderTypeIcon({ variant = 'inline' }: { variant?: 'inline' | 'tile' }) {
+  if (variant === 'tile') {
+    return (
+      <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)] text-[var(--accent)]">
+        <IconFolder size={20} />
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)] text-[var(--accent)]">
+      <IconFolder size={17} />
+    </span>
+  );
 }
 
 export function FileTypeIcon({

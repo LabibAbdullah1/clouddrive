@@ -51,11 +51,25 @@ function initialViewMode(): ViewMode {
   }
 }
 
+const VALID_SECTIONS: NavSection[] = ['drive', 'shared-with-me', 'shares', 'trash', 'security', 'users', 'audit'];
+const NAV_SESSION_KEY = 'cd_nav_section';
+const DRIVE_CWD_SESSION_KEY = 'cd_drive_cwd';
+
+function initialSection(): NavSection {
+  try {
+    const saved = sessionStorage.getItem(NAV_SESSION_KEY) as NavSection | null;
+    if (saved && VALID_SECTIONS.includes(saved)) return saved;
+  } catch {
+    // Ignore storage errors.
+  }
+  return 'drive';
+}
+
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
   const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
   const [authed, setAuthed] = useState<boolean>(() => Boolean(getToken()));
-  const [section, setSection] = useState<NavSection>('drive');
+  const [section, setSection] = useState<NavSection>(initialSection);
 
   const [me, setMe] = useState<UserProfile | null>(null);
   const [users, setUsers] = useState<ManagedUser[]>([]);
@@ -98,24 +112,38 @@ export function App() {
   const navigateSection = useCallback((next: NavSection) => {
     setSection(next);
     try {
+      sessionStorage.setItem(NAV_SESSION_KEY, next);
       window.history.pushState({ cd_section: next, cd_cwd: '' }, '');
     } catch {
-      // Ignore history errors.
+      // Ignore history/storage errors.
     }
   }, []);
 
   useEffect(() => {
     const onPop = (ev: PopStateEvent) => {
       const st = ev.state as { cd_section?: NavSection } | null;
-      if (st?.cd_section) {
-        setSection(st.cd_section);
-      } else {
-        setSection('drive');
+      const next: NavSection = st?.cd_section && VALID_SECTIONS.includes(st.cd_section) ? st.cd_section : 'drive';
+      setSection(next);
+      try {
+        sessionStorage.setItem(NAV_SESSION_KEY, next);
+      } catch {
+        // Ignore storage errors.
       }
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  useEffect(() => {
+    if (me && me.role !== 'superadmin' && (section === 'users' || section === 'audit')) {
+      setSection('drive');
+      try {
+        sessionStorage.setItem(NAV_SESSION_KEY, 'drive');
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+  }, [me, section]);
 
   const handleViewMode = (mode: ViewMode) => {
     setViewMode(mode);
@@ -264,6 +292,12 @@ export function App() {
         setTrash([]);
         setQuota(null);
         setSection('drive');
+        try {
+          sessionStorage.removeItem(NAV_SESSION_KEY);
+          sessionStorage.removeItem(DRIVE_CWD_SESSION_KEY);
+        } catch {
+          // Ignore storage errors.
+        }
       }}
     >
       {section === 'drive' && (
