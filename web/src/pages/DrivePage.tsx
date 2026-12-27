@@ -702,7 +702,7 @@ export function DrivePage({
         </div>
       </div>
 
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="sticky top-14 z-20 -mx-3 mb-3 flex flex-col gap-2 bg-[var(--bg)]/95 px-3 py-2 backdrop-blur-sm sm:-mx-5 sm:flex-row sm:items-center sm:px-5 lg:top-0 lg:-mx-7 lg:px-7">
         <CommandPalette
           query={query}
           onQueryChange={setQuery}

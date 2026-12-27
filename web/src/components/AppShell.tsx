@@ -83,7 +83,7 @@ export function AppShell({
     <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--text)] lg:flex-row">
       {/* Desktop sidebar */}
       <aside
-        className={`sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-[var(--border)] bg-[var(--surface)] transition-[width] duration-150 lg:flex ${
+        className={`fixed inset-y-0 left-0 z-20 hidden h-dvh shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-[var(--border)] bg-[var(--surface)] transition-[width] duration-150 lg:flex ${
           collapsed ? 'w-[72px]' : 'w-[248px]'
         }`}
         aria-label="Navigasi utama"
@@ -351,7 +351,11 @@ export function AppShell({
         </div>
       )}
 
-      <main className="min-w-0 flex-1 px-3 pt-[72px] pb-28 sm:px-5 sm:pt-[76px] lg:px-7 lg:py-6">
+      <main
+        className={`min-w-0 flex-1 px-3 pt-[72px] pb-28 transition-[margin] duration-150 sm:px-5 sm:pt-[76px] lg:px-7 lg:py-6 ${
+          collapsed ? 'lg:ml-[72px]' : 'lg:ml-[248px]'
+        }`}
+      >
         <div className="w-full">{children}</div>
       </main>
 
