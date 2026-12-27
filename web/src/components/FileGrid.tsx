@@ -451,7 +451,7 @@ export function FileGrid({
                     dropTarget === entry.path
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
                       : isFolderSelected
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]'
                         : ''
                   }`}
                 >
@@ -547,7 +547,7 @@ export function FileGrid({
                   }}
                   className={`surface-card flex cursor-pointer touch-manipulation select-none flex-col gap-2 p-2.5 sm:p-3 ${
                     isSelected
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]'
                       : isStar
                         ? 'border-[var(--warn)]/50 bg-[var(--warn-soft)]/45'
                         : ''
