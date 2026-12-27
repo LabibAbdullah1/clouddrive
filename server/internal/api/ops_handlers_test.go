@@ -179,3 +179,56 @@ func TestRenameAndDeleteFolderEndpoints(t *testing.T) {
 		t.Fatalf("expected 0 active files after folder delete, got %d", len(listResp.Files))
 	}
 }
+
+func TestSaveUnchangedContentDoesNotBumpVersion(t *testing.T) {
+	srv, _, adminTok := newMultiUserTestServer(t)
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPost, "/api/v1/files/create", adminTok, map[string]string{
+		"rel_path": "catatan.md",
+		"content":  "# Judul\nisi awal",
+	}))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create catatan.md = %d %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		FileID  string `json:"file_id"`
+		Version int64  `json:"version"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+
+	// Saving identical content must NOT bump version.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPut, "/api/v1/files/"+created.FileID+"/content", adminTok, map[string]any{
+		"content":      "# Judul\nisi awal",
+		"base_version": created.Version,
+	}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save unchanged = %d %s", rec.Code, rec.Body.String())
+	}
+	var same struct {
+		Version   int64 `json:"version"`
+		Unchanged bool  `json:"unchanged"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &same)
+	if !same.Unchanged || same.Version != created.Version {
+		t.Fatalf("expected unchanged version %d, got %+v", created.Version, same)
+	}
+
+	// Saving actually modified content MUST bump version once.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPut, "/api/v1/files/"+created.FileID+"/content", adminTok, map[string]any{
+		"content":      "# Judul\nisi baru",
+		"base_version": created.Version,
+	}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save changed = %d %s", rec.Code, rec.Body.String())
+	}
+	var updated struct {
+		Version int64 `json:"version"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &updated)
+	if updated.Version != created.Version+1 {
+		t.Fatalf("expected bumped version %d, got %d", created.Version+1, updated.Version)
+	}
+}

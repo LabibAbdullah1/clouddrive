@@ -1,14 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { baseName, formatBytes, previewKind } from '../lib/format';
-import {
-  IconChevronRight,
-  IconClose,
-  IconFile,
-  IconFolder,
-  IconImage,
-  IconSearch,
-} from '../lib/icons';
+import { IconChevronRight, IconClose, IconFolder, IconSearch } from '../lib/icons';
 import type { FileItem } from '../lib/types';
+import { FileTypeIcon } from './FileTypeIcon';
 
 interface PaletteItem {
   kind: 'folder' | 'file';
@@ -152,21 +146,13 @@ export function CommandPalette({
           onMouseEnter={() => setActiveIndex(idx)}
           onClick={() => choose(item)}
         >
-          <span
-            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] ${
-              item.kind === 'folder'
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                : 'bg-[var(--surface-subtle)] text-[var(--text-muted)]'
-            }`}
-          >
-            {item.kind === 'folder' ? (
+          {item.kind === 'folder' ? (
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)] text-[var(--accent)]">
               <IconFolder size={17} />
-            ) : item.isImage ? (
-              <IconImage size={17} className="text-[var(--accent)]" />
-            ) : (
-              <IconFile size={17} />
-            )}
-          </span>
+            </span>
+          ) : (
+            <FileTypeIcon fileName={item.label} variant="inline" />
+          )}
 
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium text-[var(--text)]">{item.label}</div>

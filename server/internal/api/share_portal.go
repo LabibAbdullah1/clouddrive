@@ -480,6 +480,17 @@ func (s *Server) handleShareSaveContent(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusConflict, "VERSION_CONFLICT", "file telah diubah oleh pengguna lain", false)
 		return
 	}
+	sum := sha256.Sum256([]byte(req.Content))
+	newHash := fmt.Sprintf("%x", sum)
+	if newHash == meta.SHA256Hash && int64(len(req.Content)) == meta.SizeBytes {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"file_id":    meta.FileID,
+			"size_bytes": meta.SizeBytes,
+			"version":    meta.Version,
+			"unchanged":  true,
+		})
+		return
+	}
 	size, hashHex, err := s.store.WriteBlobStream(meta.RelPath, strings.NewReader(req.Content))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to save file", true)

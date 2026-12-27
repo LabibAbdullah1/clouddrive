@@ -306,9 +306,52 @@ export function AppShell({
         </div>
       )}
 
-      <main className="min-w-0 flex-1 px-3 py-4 sm:px-5 sm:py-5 lg:px-7 lg:py-6">
+      <main className="min-w-0 flex-1 px-3 py-4 pb-28 sm:px-5 sm:py-5 lg:px-7 lg:py-6">
         <div className="w-full">{children}</div>
       </main>
+
+      {/* Mobile bottom navigation bar for primary destinations */}
+      <nav
+        aria-label="Navigasi utama mobile"
+        className="safe-pb fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md lg:hidden"
+      >
+        {[
+          { id: 'drive' as NavSection, label: 'File', icon: IconFolder },
+          { id: 'shared-with-me' as NavSection, label: 'Dibagikan', icon: IconUsers },
+          { id: 'shares' as NavSection, label: 'Link', icon: IconShare },
+          { id: 'trash' as NavSection, label: 'Sampah', icon: IconTrash },
+        ].map((item) => {
+          const Icon = item.icon;
+          const isActive = active === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleSelect(item.id)}
+              aria-current={isActive ? 'page' : undefined}
+              className={`relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 pt-2 pb-1 text-[11px] font-medium transition-colors ${
+                isActive ? 'text-[var(--accent)]' : 'text-[var(--text-muted)] active:text-[var(--text)]'
+              }`}
+            >
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 left-1/2 h-[2px] w-8 -translate-x-1/2 rounded-b bg-[var(--accent)]"
+                />
+              )}
+              <span className="relative inline-flex">
+                <Icon size={20} />
+                {item.id === 'trash' && trashCount > 0 && (
+                  <span className="absolute -top-1.5 -right-2.5 min-w-[16px] rounded-full bg-[var(--danger)] px-1 text-center text-[10px] font-semibold leading-4 text-white tabular-nums">
+                    {trashCount > 99 ? '99+' : trashCount}
+                  </span>
+                )}
+              </span>
+              <span className="truncate">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

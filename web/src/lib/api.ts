@@ -524,7 +524,7 @@ export async function fetchAuthenticatedBlobUrl(url: string): Promise<string> {
   const headers = new Headers();
   const token = getToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
-  const res = await fetch(url, { headers });
+  const res = await fetch(url, { headers, cache: 'no-store' });
   if (!res.ok) throw new ApiError(res.status, (await parseErrorInfo(res)).message);
   const blob = await res.blob();
   return URL.createObjectURL(blob);
@@ -555,7 +555,7 @@ export async function fetchAuthenticatedText(url: string): Promise<string> {
   const headers = new Headers();
   const token = getToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
-  const res = await fetch(url, { headers });
+  const res = await fetch(url, { headers, cache: 'no-store' });
   if (!res.ok) throw new ApiError(res.status, (await parseErrorInfo(res)).message);
   return res.text();
 }

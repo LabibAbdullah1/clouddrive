@@ -123,8 +123,9 @@ export function ViewerModal({
   const [error, setError] = useState('');
   const [blobUrl, setBlobUrl] = useState('');
   const [text, setText] = useState('');
-  const [dirty, setDirty] = useState(false);
+  const [initialText, setInitialText] = useState('');
   const [saving, setSaving] = useState(false);
+  const dirty = text !== initialText;
   const [saveNotice, setSaveNotice] = useState('');
   const [versions, setVersions] = useState<FileVersionItem[]>([]);
   const [verLoading, setVerLoading] = useState(false);
@@ -154,10 +155,16 @@ export function ViewerModal({
       try {
         if (kind === 'text') {
           const content = await loadText(file);
-          if (active) setText(content);
+          if (active) {
+            setText(content);
+            setInitialText(content);
+          }
         } else if (kind === 'docx') {
           const content = await loadDocxText(file);
-          if (active) setText(content);
+          if (active) {
+            setText(content);
+            setInitialText(content);
+          }
         } else if (kind === 'zip') {
           const res = await fetchZipPreview(file.file_id);
           if (active) {
@@ -186,7 +193,8 @@ export function ViewerModal({
       active = false;
       if (createdUrl.startsWith('blob:')) URL.revokeObjectURL(createdUrl);
     };
-  }, [file.file_id, file.rel_path, file.version, kind]);
+    // Depend only on file_id/rel_path/kind so saving text doesn't trigger a stale re-fetch.
+  }, [file.file_id, file.rel_path, kind]);
 
   const loadVersions = async () => {
     setVerLoading(true);
@@ -211,13 +219,13 @@ export function ViewerModal({
   };
 
   const handleSave = async () => {
-    if (!canEdit || !onSaveText || saving) return;
+    if (!canEdit || !onSaveText || saving || !dirty) return;
     setSaving(true);
     setError('');
     setSaveNotice('');
     try {
       await onSaveText(file, text);
-      setDirty(false);
+      setInitialText(text);
       setSaveNotice('Tersimpan.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan file.');
@@ -255,63 +263,83 @@ export function ViewerModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [kind, onPrev, onNext]);
 
+  const subtitle = `${formatBytes(file.size_bytes)} · v${file.version}${
+    kind === 'docx' || kind === 'xlsx' ? ' · Preview baca saja' : ''
+  }`;
+  const showSaveBtn = kind === 'text' && canEdit && onSaveText && tab !== 'history' && tab !== 'comments';
+  const showTabs = isMD || isCSV || enableVersions;
+
   return (
-    <ModalFrame title={title} onClose={onClose} wide>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
-        <div className="flex flex-wrap items-center gap-2">
-          <span>
-            {formatBytes(file.size_bytes)} · v{file.version}
-            {kind === 'docx' ? ' · Preview baca saja' : ''}
-          </span>
-          {(isMD || isCSV) && (
-            <div className="flex gap-1">
+    <ModalFrame title={title} subtitle={subtitle} onClose={onClose} wide>
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        {showTabs && (
+          <div className="flex flex-nowrap gap-1 overflow-x-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-1">
+            {(isMD || isCSV) && (
+              <>
+                <button
+                  type="button"
+                  className={`shrink-0 flex-1 rounded-[4px] px-3 py-2 text-xs font-medium transition-colors sm:flex-none sm:py-1.5 ${
+                    tab === 'preview'
+                      ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                  }`}
+                  onClick={() => setTab('preview')}
+                >
+                  {isCSV ? 'Tabel' : 'Preview'}
+                </button>
+                <button
+                  type="button"
+                  className={`shrink-0 flex-1 rounded-[4px] px-3 py-2 text-xs font-medium transition-colors sm:flex-none sm:py-1.5 ${
+                    tab === 'edit'
+                      ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                  }`}
+                  onClick={() => setTab('edit')}
+                >
+                  Edit
+                </button>
+              </>
+            )}
+            {enableVersions && kind === 'text' && (
               <button
                 type="button"
-                className={`btn min-h-[44px] px-2.5 text-xs sm:min-h-[32px] ${tab === 'preview' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
-                onClick={() => setTab('preview')}
+                className={`shrink-0 flex-1 rounded-[4px] px-3 py-2 text-xs font-medium transition-colors sm:flex-none sm:py-1.5 ${
+                  tab === 'history'
+                    ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                }`}
+                onClick={() => {
+                  setTab('history');
+                  void loadVersions();
+                }}
               >
-                {isCSV ? 'Tabel' : 'Preview'}
+                Riwayat
               </button>
+            )}
+            {enableVersions && (
               <button
                 type="button"
-                className={`btn min-h-[44px] px-2.5 text-xs sm:min-h-[32px] ${tab === 'edit' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
-                onClick={() => setTab('edit')}
+                className={`shrink-0 flex-1 rounded-[4px] px-3 py-2 text-xs font-medium transition-colors sm:flex-none sm:py-1.5 ${
+                  tab === 'comments'
+                    ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                }`}
+                onClick={() => {
+                  setTab('comments');
+                  void loadComments();
+                }}
               >
-                Edit
+                Catatan
               </button>
-            </div>
-          )}
-          {enableVersions && kind === 'text' && (
+            )}
+          </div>
+        )}
+        <div className="flex items-center gap-2 sm:shrink-0">
+          {showSaveBtn && (
             <button
               type="button"
-              className={`btn min-h-[44px] px-2.5 text-xs sm:min-h-[32px] ${tab === 'history' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
-              onClick={() => {
-                setTab('history');
-                void loadVersions();
-              }}
-            >
-              Riwayat
-            </button>
-          )}
-          {enableVersions && (
-            <button
-              type="button"
-              className={`btn min-h-[44px] px-2.5 text-xs sm:min-h-[32px] ${tab === 'comments' ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]' : ''}`}
-              onClick={() => {
-                setTab('comments');
-                void loadComments();
-              }}
-            >
-              Catatan
-            </button>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {kind === 'text' && canEdit && onSaveText && tab !== 'history' && (
-            <button
-              type="button"
-              className="btn btn-primary min-h-[34px] px-3 text-xs"
-              disabled={saving || loading}
+              className="btn btn-primary min-h-[42px] flex-1 px-3 text-xs sm:min-h-[34px] sm:flex-none"
+              disabled={saving || loading || !dirty}
               onClick={() => void handleSave()}
             >
               {saving ? 'Menyimpan...' : dirty ? 'Simpan perubahan' : 'Simpan'}
@@ -319,7 +347,7 @@ export function ViewerModal({
           )}
           <button
             type="button"
-            className="btn min-h-[34px] px-3 text-xs"
+            className={`btn min-h-[42px] px-3 text-xs sm:min-h-[34px] ${showSaveBtn ? '' : 'w-full sm:w-auto'}`}
             onClick={() => onDownload(file)}
           >
             <IconDownload size={15} />
@@ -414,7 +442,9 @@ export function ViewerModal({
           <div className="max-h-[48dvh] divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)]">
             {cmtLoading && <p className="m-0 p-4 text-xs text-[var(--text-muted)]">Memuat catatan...</p>}
             {!cmtLoading && comments.length === 0 && (
-              <p className="m-0 p-4 text-xs text-[var(--text-muted)]">Belum ada catatan pada file ini.</p>
+              <p className="m-0 p-4 text-xs text-[var(--text-muted)]">
+                Belum ada catatan. Komentar ini terpisah dari Riwayat versi file.
+              </p>
             )}
             {!cmtLoading &&
               comments.map((c) => (
@@ -623,7 +653,6 @@ export function ViewerModal({
           readOnly={!canEdit || !onSaveText}
           onChange={(ev) => {
             setText(ev.target.value);
-            setDirty(true);
             setSaveNotice('');
           }}
           spellCheck={false}

@@ -14,6 +14,7 @@ import {
 } from '../lib/icons';
 import type { DirEntry, FileItem } from '../lib/types';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
+import { FileTypeIcon } from './FileTypeIcon';
 import { DRAG_ITEM_MIME, type DragMovePayload } from './FileTable';
 
 function ImageThumbnail({
@@ -289,11 +290,7 @@ export function FileGrid({
                     onChange={() => onToggleSelect?.(f.file_id)}
                   />
                 )}
-                {!isImage && (
-                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-[var(--text-muted)]">
-                    {previewKind(f.rel_path) === 'image' ? <IconImage size={22} className="text-[var(--accent)]" /> : <IconFile size={22} />}
-                  </span>
-                )}
+                {!isImage && <FileTypeIcon fileName={entry.name} variant="tile" />}
               </div>
               <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
             </div>

@@ -172,6 +172,19 @@ func (s *Server) handleSaveFileContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	sum := sha256.Sum256([]byte(req.Content))
+	newHash := hex.EncodeToString(sum[:])
+	if newHash == meta.SHA256Hash && int64(len(req.Content)) == meta.SizeBytes {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"file_id":    meta.FileID,
+			"rel_path":   stripScope(u, meta.RelPath),
+			"size_bytes": meta.SizeBytes,
+			"version":    meta.Version,
+			"unchanged":  true,
+		})
+		return
+	}
+
 	s.snapshotFileVersion(meta.FileID, meta.RelPath, meta.Version)
 	size, hashHex, err := s.store.WriteBlobStream(meta.RelPath, strings.NewReader(req.Content))
 	if err != nil {

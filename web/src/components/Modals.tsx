@@ -6,11 +6,13 @@ import { QrCode } from './QrCode';
 
 export function ModalFrame({
   title,
+  subtitle,
   onClose,
   wide,
   children,
 }: {
   title: string;
+  subtitle?: string;
   onClose: () => void;
   wide?: boolean;
   children: ReactNode;
@@ -36,11 +38,16 @@ export function ModalFrame({
           wide ? 'sm:max-w-4xl' : 'sm:max-w-md'
         }`}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3 sm:px-5">
-          <h2 className="m-0 truncate text-base font-semibold text-[var(--text)]">{title}</h2>
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-4 py-3 sm:px-5">
+          <div className="min-w-0 flex-1">
+            <h2 className="m-0 break-words text-base font-semibold leading-snug text-[var(--text)]">{title}</h2>
+            {subtitle && (
+              <p className="m-0 mt-0.5 tabular-nums text-xs text-[var(--text-muted)]">{subtitle}</p>
+            )}
+          </div>
           <button
             type="button"
-            className="btn btn-ghost tap-target px-2"
+            className="btn btn-ghost tap-target shrink-0 px-2"
             onClick={onClose}
             aria-label="Tutup dialog"
           >

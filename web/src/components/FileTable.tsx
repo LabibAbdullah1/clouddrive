@@ -1,4 +1,4 @@
-import { formatBytes, formatDate, previewKind } from '../lib/format';
+import { formatBytes, formatDate } from '../lib/format';
 import {
   IconCopy,
   IconDownload,
@@ -6,7 +6,6 @@ import {
   IconFile,
   IconFolder,
   IconFolderMove,
-  IconImage,
   IconShare,
   IconStar,
   IconTrash,
@@ -14,6 +13,7 @@ import {
 import type { DirEntry, FileItem } from '../lib/types';
 import { useState } from 'react';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
+import { FileTypeIcon } from './FileTypeIcon';
 
 export const DRAG_ITEM_MIME = 'application/x-clouddrive-item';
 
@@ -252,7 +252,6 @@ export function FileTable({
               const f = entry.file;
               const isSelected = Boolean(selectedIds?.has(f.file_id));
               const isStar = Boolean(starredIds?.has(f.file_id));
-              const isImg = previewKind(f.rel_path) === 'image';
               return (
                 <tr
                   key={`file:${f.file_id}`}
@@ -288,11 +287,7 @@ export function FileTable({
                       onClick={() => onOpenFile(f)}
                       className="flex w-full min-w-0 items-center gap-2.5 text-left font-medium text-[var(--text)]"
                     >
-                      {isImg ? (
-                        <IconImage size={18} className="shrink-0 text-[var(--accent)]" />
-                      ) : (
-                        <IconFile size={18} className="shrink-0 text-[var(--text-muted)]" />
-                      )}
+                      <FileTypeIcon fileName={entry.name} variant="inline" />
                       <span className="truncate">{entry.name}</span>
                       {starredIds?.has(f.file_id) && (
                         <IconStar size={14} filled className="shrink-0 text-[var(--warn)]" />
@@ -378,11 +373,7 @@ export function FileTable({
                 onClick={() => onOpenFile(f)}
                 className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
               >
-                {previewKind(f.rel_path) === 'image' ? (
-                  <IconImage size={20} className="shrink-0 text-[var(--accent)]" />
-                ) : (
-                  <IconFile size={20} className="shrink-0 text-[var(--text-muted)]" />
-                )}
+                <FileTypeIcon fileName={entry.name} variant="inline" />
                 <div className="min-w-0 flex-1">
                   <p className="m-0 flex items-center gap-1.5 truncate text-[15px] font-medium text-[var(--text)]">
                     <span className="truncate">{entry.name}</span>
