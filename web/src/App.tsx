@@ -95,6 +95,28 @@ export function App() {
 
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
+  const navigateSection = useCallback((next: NavSection) => {
+    setSection(next);
+    try {
+      window.history.pushState({ cd_section: next, cd_cwd: '' }, '');
+    } catch {
+      // Ignore history errors.
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPop = (ev: PopStateEvent) => {
+      const st = ev.state as { cd_section?: NavSection } | null;
+      if (st?.cd_section) {
+        setSection(st.cd_section);
+      } else {
+        setSection('drive');
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   const handleViewMode = (mode: ViewMode) => {
     setViewMode(mode);
     try {
@@ -218,7 +240,7 @@ export function App() {
   return (
     <AppShell
       active={section}
-      onNavigate={setSection}
+      onNavigate={navigateSection}
       me={me}
       quota={quota}
       quotaLoading={quotaLoading}

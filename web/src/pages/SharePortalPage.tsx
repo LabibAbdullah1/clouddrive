@@ -162,6 +162,26 @@ export function SharePortalPage({
 
   const canEdit = permission === 'editor';
 
+  const changeCwd = useCallback((next: string, push = true) => {
+    setCwd(next);
+    if (push) {
+      try {
+        window.history.pushState({ cd_share_cwd: next }, '');
+      } catch {
+        // Ignore history errors.
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPop = (ev: PopStateEvent) => {
+      const st = ev.state as { cd_share_cwd?: string } | null;
+      setCwd(typeof st?.cd_share_cwd === 'string' ? st.cd_share_cwd : '');
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -262,8 +282,17 @@ export function SharePortalPage({
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--text)]">
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="flex h-14 w-full items-center justify-between gap-3 px-3 sm:px-5 lg:px-7">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex h-14 w-full items-center justify-between gap-2 px-3 sm:px-5 lg:px-7">
+          <div className="flex min-w-0 items-center gap-2">
+            <a
+              href="/"
+              className="btn btn-ghost min-h-[40px] shrink-0 gap-1 px-2 text-xs font-medium text-[var(--text)]"
+              aria-label="Kembali ke CloudDrive"
+              title="Kembali ke CloudDrive"
+            >
+              <IconChevronRight size={16} className="rotate-180" />
+              <span className="hidden sm:inline">Kembali</span>
+            </a>
             <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-text)]">
               <IconCloud size={18} />
             </span>
@@ -350,7 +379,7 @@ export function SharePortalPage({
                   <button
                     type="button"
                     className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
-                    onClick={() => setCwd('')}
+                    onClick={() => changeCwd('')}
                   >
                     {folderName}
                   </button>
@@ -362,7 +391,7 @@ export function SharePortalPage({
                         <button
                           type="button"
                           className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
-                          onClick={() => setCwd(target)}
+                          onClick={() => changeCwd(target)}
                         >
                           {seg}
                         </button>
@@ -476,7 +505,7 @@ export function SharePortalPage({
                 entries={entries}
                 canEdit={canEdit}
                 canShare={false}
-                onOpenFolder={setCwd}
+                onOpenFolder={(fp) => changeCwd(fp)}
                 onOpenFile={setViewing}
                 onDownload={downloadFile}
                 onRename={canEdit ? (f) => { setModalError(''); setRenaming(f); } : undefined}
@@ -494,7 +523,7 @@ export function SharePortalPage({
                     ? shareUrl(cfg, '/download', { file_id: f.file_id, inline: '1' })
                     : shareUrl(cfg, '/download', { inline: '1' })
                 }
-                onOpenFolder={setCwd}
+                onOpenFolder={(fp) => changeCwd(fp)}
                 onOpenFile={setViewing}
                 onDownload={downloadFile}
                 onRename={canEdit ? (f) => { setModalError(''); setRenaming(f); } : undefined}

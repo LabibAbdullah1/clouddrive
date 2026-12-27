@@ -294,11 +294,35 @@ export function DrivePage({
     setSelectedFolders(new Set());
   };
 
-  const changeCwd = (next: string) => {
+  const changeCwd = (next: string, push = true) => {
     setCwd(next);
     setQuery('');
     clearSelection();
+    if (push) {
+      try {
+        window.history.pushState({ cd_section: 'drive', cd_cwd: next }, '');
+      } catch {
+        // Ignore history errors.
+      }
+    }
   };
+
+  useEffect(() => {
+    const onPop = (ev: PopStateEvent) => {
+      const st = ev.state as { cd_section?: string; cd_cwd?: string } | null;
+      if (st && typeof st.cd_cwd === 'string') {
+        setCwd(st.cd_cwd);
+        setQuery('');
+        clearSelection();
+      } else if (!st || !st.cd_section || st.cd_section === 'drive') {
+        setCwd('');
+        setQuery('');
+        clearSelection();
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   const handlePaste = async () => {
     if (!clipboard || pasteBusy) return;
@@ -603,6 +627,20 @@ export function DrivePage({
         <div>
           <h1 className="m-0 text-xl font-semibold tracking-tight">File saya</h1>
           <nav className="mt-1 flex flex-wrap items-center gap-1 text-sm text-[var(--text-muted)]" aria-label="Breadcrumb folder">
+            {cwd && (
+              <button
+                type="button"
+                className="btn btn-ghost mr-1 min-h-[36px] gap-1 px-2 text-xs font-medium text-[var(--text)]"
+                onClick={() => {
+                  const parent = crumbs.length > 1 ? crumbs.slice(0, -1).join('/') : '';
+                  changeCwd(parent);
+                }}
+                aria-label="Kembali ke folder sebelumnya"
+              >
+                <IconChevronRight size={14} className="rotate-180" />
+                <span>Kembali</span>
+              </button>
+            )}
             <button
               type="button"
               className="rounded px-1.5 py-0.5 hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
@@ -623,10 +661,7 @@ export function DrivePage({
                   // Ignore malformed drag payload.
                 }
               }}
-              onClick={() => {
-                setCwd('');
-                setQuery('');
-              }}
+              onClick={() => changeCwd('')}
             >
               Root
             </button>
@@ -655,10 +690,7 @@ export function DrivePage({
                         // Ignore malformed drag payload.
                       }
                     }}
-                    onClick={() => {
-                      setCwd(target);
-                      setQuery('');
-                    }}
+                    onClick={() => changeCwd(target)}
                   >
                     {seg}
                   </button>
