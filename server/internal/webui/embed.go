@@ -38,7 +38,8 @@ func Handler() http.Handler {
 			fileSrv.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/manifest.webmanifest" || r.URL.Path == "/sw.js" || r.URL.Path == "/icon.svg" {
+		switch r.URL.Path {
+		case "/manifest.webmanifest", "/sw.js", "/icon.svg", "/icon-maskable.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png":
 			name := "dist" + r.URL.Path
 			data, err := assets.ReadFile(name)
 			if err != nil {
@@ -48,11 +49,16 @@ func Handler() http.Handler {
 			switch r.URL.Path {
 			case "/manifest.webmanifest":
 				w.Header().Set("Content-Type", "application/manifest+json")
+				w.Header().Set("Cache-Control", "no-cache")
 			case "/sw.js":
 				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 				w.Header().Set("Cache-Control", "no-cache")
-			case "/icon.svg":
+			case "/icon.svg", "/icon-maskable.svg":
 				w.Header().Set("Content-Type", "image/svg+xml")
+				w.Header().Set("Cache-Control", "public, max-age=86400")
+			case "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png":
+				w.Header().Set("Content-Type", "image/png")
+				w.Header().Set("Cache-Control", "public, max-age=86400")
 			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(data)
