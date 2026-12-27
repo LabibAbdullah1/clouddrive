@@ -122,6 +122,7 @@ export function ViewerModal({
   const [loading, setLoading] = useState(kind !== 'binary');
   const [error, setError] = useState('');
   const [blobUrl, setBlobUrl] = useState('');
+  const [mediaBuffering, setMediaBuffering] = useState(false);
   const [text, setText] = useState('');
   const [initialText, setInitialText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -532,12 +533,28 @@ export function ViewerModal({
       )}
 
       {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'video' && blobUrl && (
-        <video src={blobUrl} controls className="max-h-[68dvh] w-full rounded-[var(--radius-md)] bg-black" />
+        <div className="relative">
+          <video
+            src={blobUrl}
+            controls
+            playsInline
+            preload="metadata"
+            onWaiting={() => setMediaBuffering(true)}
+            onCanPlay={() => setMediaBuffering(false)}
+            onPlaying={() => setMediaBuffering(false)}
+            className="max-h-[68dvh] w-full rounded-[var(--radius-md)] bg-black"
+          />
+          {mediaBuffering && (
+            <div className="pointer-events-none absolute top-3 right-3 rounded-[var(--radius-sm)] bg-black/70 px-2.5 py-1 text-xs font-medium text-white">
+              Memuat buffer...
+            </div>
+          )}
+        </div>
       )}
 
       {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'audio' && blobUrl && (
         <div className="py-8">
-          <audio src={blobUrl} controls className="w-full" />
+          <audio src={blobUrl} controls preload="metadata" className="w-full" />
         </div>
       )}
 

@@ -530,6 +530,246 @@ export async function fetchAuthenticatedBlobUrl(url: string): Promise<string> {
   return URL.createObjectURL(blob);
 }
 
+export async function fetchMediaStreamUrl(fileId: string): Promise<string> {
+  const data = await request<{ url: string }>(
+    `/api/v1/files/${encodeURIComponent(fileId)}/media-token`,
+    { method: 'POST' },
+  );
+  return data.url;
+}
+
+const UPLOAD_SESSIONS_KEY = 'cd_upload_sessions';
+const CHUNK_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB
+
+interface StoredUploadSession {
+  uploadId: string;
+  relPath: string;
+  size: number;
+  lastModified: number;
+  chunkSize: number;
+  totalChunks: number;
+  savedAt: number;
+}
+
+function loadStoredSessions(): Record<string, StoredUploadSession> {
+  try {
+    const raw = localStorage.getItem(UPLOAD_SESSIONS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, StoredUploadSession>;
+    const cutoff = Date.now() - 24 * 3600 * 1000;
+    const kept: Record<string, StoredUploadSession> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && v.savedAt > cutoff) kept[k] = v;
+    }
+    return kept;
+  } catch {
+    return {};
+  }
+}
+
+function saveStoredSession(fp: string, sess: StoredUploadSession | null) {
+  try {
+    const all = loadStoredSessions();
+    if (sess) all[fp] = sess;
+    else delete all[fp];
+    localStorage.setItem(UPLOAD_SESSIONS_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+export function uploadFileResumable(
+  file: File,
+  targetFolder: string,
+  opts: {
+    onProgress?: (info: {
+      loaded: number;
+      total: number;
+      percent: number;
+      speedBps: number;
+      etaSeconds: number;
+      resumed: boolean;
+    }) => void;
+  } = {},
+): { promise: Promise<unknown>; abort: () => void } {
+  const cleanFolder = targetFolder.replace(/^\/+|\/+$/g, '');
+  const relPath = cleanFolder ? `${cleanFolder}/${file.name}` : file.name;
+  const fp = `${relPath}|${file.size}|${file.lastModified}`;
+  let aborted = false;
+  let activeXhr: XMLHttpRequest | null = null;
+
+  const run = async () => {
+    const stored = loadStoredSessions()[fp];
+    let uploadId = '';
+    let chunkSize = CHUNK_SIZE_BYTES;
+    let totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE_BYTES));
+    const received = new Set<number>();
+    let resumed = false;
+
+    if (stored) {
+      try {
+        const st = await request<{
+          status: string;
+          chunk_size?: number;
+          total_chunks?: number;
+          received_chunks?: number[];
+        }>(`/api/v1/upload/status/${encodeURIComponent(stored.uploadId)}`);
+        if (st.status === 'in_progress') {
+          uploadId = stored.uploadId;
+          chunkSize = st.chunk_size || stored.chunkSize;
+          totalChunks = st.total_chunks || stored.totalChunks;
+          for (const idx of st.received_chunks || []) received.add(idx);
+          resumed = received.size > 0;
+        } else {
+          saveStoredSession(fp, null);
+        }
+      } catch {
+        saveStoredSession(fp, null);
+      }
+    }
+
+    if (!uploadId) {
+      const init = await request<{
+        status: string;
+        upload_id?: string;
+        chunk_size?: number;
+        total_chunks?: number;
+      }>('/api/v1/upload/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rel_path: relPath,
+          expected_size: file.size,
+          base_version: 0,
+          chunk_size: CHUNK_SIZE_BYTES,
+        }),
+      });
+      if (init.status === 'already_exists') {
+        opts.onProgress?.({
+          loaded: file.size,
+          total: file.size,
+          percent: 100,
+          speedBps: 0,
+          etaSeconds: 0,
+          resumed: false,
+        });
+        return init;
+      }
+      uploadId = init.upload_id || '';
+      chunkSize = init.chunk_size || CHUNK_SIZE_BYTES;
+      totalChunks = init.total_chunks || Math.max(1, Math.ceil(file.size / chunkSize));
+      saveStoredSession(fp, {
+        uploadId,
+        relPath,
+        size: file.size,
+        lastModified: file.lastModified,
+        chunkSize,
+        totalChunks,
+        savedAt: Date.now(),
+      });
+    }
+
+    let baseBytes = 0;
+    for (const idx of received) {
+      const start = idx * chunkSize;
+      const end = Math.min(file.size, start + chunkSize);
+      baseBytes += Math.max(0, end - start);
+    }
+
+    const startTime = Date.now();
+    let sessionSent = 0;
+
+    const emit = (currentChunkLoaded: number) => {
+      const totalLoaded = Math.min(file.size, baseBytes + sessionSent + currentChunkLoaded);
+      const elapsedSec = Math.max(0.25, (Date.now() - startTime) / 1000);
+      const speedBps = (sessionSent + currentChunkLoaded) / elapsedSec;
+      const remaining = Math.max(0, file.size - totalLoaded);
+      const etaSeconds = speedBps > 0 ? Math.ceil(remaining / speedBps) : 0;
+      const percent = file.size > 0 ? Math.min(99, Math.round((totalLoaded / file.size) * 100)) : 100;
+      opts.onProgress?.({ loaded: totalLoaded, total: file.size, percent, speedBps, etaSeconds, resumed });
+    };
+
+    emit(0);
+
+    for (let idx = 0; idx < totalChunks; idx++) {
+      if (aborted) throw new ApiError(0, 'Upload dibatalkan.');
+      if (received.has(idx)) continue;
+
+      const start = idx * chunkSize;
+      const end = Math.min(file.size, start + chunkSize);
+      const slice = file.slice(start, end);
+
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        activeXhr = xhr;
+        xhr.open(
+          'PUT',
+          `/api/v1/upload/chunk/${encodeURIComponent(uploadId)}?index=${idx}`,
+          true,
+        );
+        const token = getToken();
+        if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable) emit(ev.loaded);
+        };
+        xhr.onload = () => {
+          activeXhr = null;
+          if (xhr.status >= 200 && xhr.status < 300) {
+            sessionSent += slice.size;
+            emit(0);
+            resolve();
+            return;
+          }
+          let msg = xhr.responseText || `HTTP ${xhr.status}`;
+          try {
+            const parsed = JSON.parse(xhr.responseText);
+            if (parsed?.error?.message) msg = parsed.error.message;
+          } catch {
+            // Keep raw response text.
+          }
+          reject(new ApiError(xhr.status, msg));
+        };
+        xhr.onerror = () => {
+          activeXhr = null;
+          reject(new ApiError(0, 'Koneksi terputus. Pilih ulang file yang sama untuk melanjutkan.'));
+        };
+        xhr.onabort = () => {
+          activeXhr = null;
+          reject(new ApiError(0, 'Upload dibatalkan.'));
+        };
+        xhr.send(slice);
+      });
+    }
+
+    const done = await request('/api/v1/upload/complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        upload_id: uploadId,
+        total_chunks: totalChunks,
+      }),
+    });
+    saveStoredSession(fp, null);
+    opts.onProgress?.({
+      loaded: file.size,
+      total: file.size,
+      percent: 100,
+      speedBps: 0,
+      etaSeconds: 0,
+      resumed,
+    });
+    return done;
+  };
+
+  return {
+    promise: run(),
+    abort: () => {
+      aborted = true;
+      activeXhr?.abort();
+    },
+  };
+}
+
 export async function downloadSelectedZip(fileIds: string[]): Promise<void> {
   const headers = new Headers({ 'Content-Type': 'application/json' });
   const token = getToken();

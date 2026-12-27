@@ -106,6 +106,9 @@ export interface UploadProgressItem {
   loaded: number;
   total: number;
   percent: number;
+  speedBps?: number;
+  etaSeconds?: number;
+  resumed?: boolean;
   status: 'uploading' | 'done' | 'error';
   error?: string;
   abort?: () => void;

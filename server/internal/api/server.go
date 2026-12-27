@@ -136,6 +136,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/files/create", s.requireAuth(s.handleCreateFile))
 	s.mux.HandleFunc("POST /api/v1/files/upload", s.requireAuth(s.handleWebUpload))
 	s.mux.HandleFunc("GET /api/v1/files/download", s.requireAuth(s.handleDownload))
+	s.mux.HandleFunc("POST /api/v1/files/{file_id}/media-token", s.requireAuth(s.handleCreateMediaToken))
+	s.mux.HandleFunc("GET /api/v1/files/stream", s.handleStreamMedia)
 	s.mux.HandleFunc("POST /api/v1/files/download-zip", s.requireAuth(s.handleDownloadSelectedZip))
 	s.mux.HandleFunc("PUT /api/v1/files/{file_id}/content", s.requireAuth(s.handleSaveFileContent))
 	s.mux.HandleFunc("GET /api/v1/files/{file_id}/preview-docx", s.requireAuth(s.handlePreviewDocx))
