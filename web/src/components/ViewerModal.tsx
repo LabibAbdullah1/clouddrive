@@ -52,7 +52,7 @@ function parseCSV(raw: string): string[][] {
 function MarkdownPreview({ text }: { text: string }) {
   const blocks = useMemo(() => text.split(/\r?\n/), [text]);
   return (
-    <div className="max-h-[62dvh] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm leading-relaxed">
+    <div className="h-[62dvh] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm leading-relaxed">
       {blocks.map((line, i) => {
         if (line.startsWith('### ')) {
           return <h3 key={i} className="mt-4 mb-1 text-base font-semibold">{line.slice(4)}</h3>;
@@ -562,7 +562,7 @@ export function ViewerModal({
       {tab === 'preview' && !loading && !error && isMD && <MarkdownPreview text={text} />}
 
       {tab === 'preview' && !loading && !error && isCSV && (
-        <div className="max-h-[62dvh] overflow-auto rounded-[var(--radius-md)] border border-[var(--border)]">
+        <div className="h-[62dvh] overflow-auto rounded-[var(--radius-md)] border border-[var(--border)]">
           <table className="w-full border-collapse text-left text-xs">
             <tbody>
               {csvRows.map((row, ri) => (

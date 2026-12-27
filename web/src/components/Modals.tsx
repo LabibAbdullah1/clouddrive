@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { IconClose, IconCopy } from '../lib/icons';
+import { useBackToClose } from '../lib/useBackToClose';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import type { ShareLinkItem } from '../lib/types';
 import { CustomSelect } from './CustomSelect';
 import { QrCode, QrFullscreenModal } from './QrCode';
@@ -17,6 +19,9 @@ export function ModalFrame({
   wide?: boolean;
   children: ReactNode;
 }) {
+  useBodyScrollLock(true);
+  useBackToClose(onClose, true);
+
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') onClose();
@@ -32,7 +37,7 @@ export function ModalFrame({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="overlay-backdrop fixed inset-0" aria-hidden="true" onClick={onClose} />
+      <div className="overlay-backdrop fixed inset-0 touch-none overscroll-contain" aria-hidden="true" onClick={onClose} />
       <div
         className={`safe-pb relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)] sm:rounded-[var(--radius-lg)] ${
           wide ? 'sm:max-w-4xl' : 'sm:max-w-md'
@@ -54,7 +59,7 @@ export function ModalFrame({
             <IconClose size={18} />
           </button>
         </div>
-        <div className="overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
+        <div className="overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">{children}</div>
       </div>
     </div>
   );

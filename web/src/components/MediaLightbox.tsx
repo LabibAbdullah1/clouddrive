@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { IconChevronRight, IconClose, IconDownload, IconRotate } from '../lib/icons';
+import { useBackToClose } from '../lib/useBackToClose';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 
 type OrientationWithLock = ScreenOrientation & {
   lock?: (orientation: 'landscape' | 'portrait' | 'any') => Promise<void>;
@@ -34,6 +36,8 @@ export function MediaLightbox({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  useBodyScrollLock(true);
+  useBackToClose(onClose, true);
 
   const [chromeVisible, setChromeVisible] = useState(true);
   const [dragX, setDragX] = useState(0);
