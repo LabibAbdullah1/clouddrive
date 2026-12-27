@@ -364,14 +364,18 @@ export function DrivePage({
     }
   };
 
-  const galleryImages = useMemo(
+  const galleryMedia = useMemo(
     () =>
       entries
-        .filter((e): e is Extract<DirEntry, { kind: 'file' }> => e.kind === 'file' && previewKind(e.file.rel_path) === 'image')
+        .filter((e): e is Extract<DirEntry, { kind: 'file' }> => {
+          if (e.kind !== 'file') return false;
+          const k = previewKind(e.file.rel_path);
+          return k === 'image' || k === 'video';
+        })
         .map((e) => e.file),
     [entries],
   );
-  const viewingImgIdx = viewing ? galleryImages.findIndex((f) => f.file_id === viewing.file_id) : -1;
+  const viewingMediaIdx = viewing ? galleryMedia.findIndex((f) => f.file_id === viewing.file_id) : -1;
 
   const handleDropMove = async (payload: DragMovePayload, destFolder: string) => {
     setPasteError('');
@@ -953,6 +957,7 @@ export function DrivePage({
           selectedIds={selectedIds}
           selectedFolders={selectedFolders}
           loadThumbUrl={(f) => fetchAuthenticatedBlobUrl(adminDownloadUrl(f.file_id, true))}
+          loadVideoThumbUrl={(f) => fetchMediaStreamUrl(f.file_id)}
           onToggleSelect={toggleSelect}
           onToggleSelectFolder={toggleSelectFolder}
           onOpenFolder={changeCwd}
@@ -1012,11 +1017,11 @@ export function DrivePage({
           file={viewing}
           canEdit
           enableVersions
-          galleryLabel={viewingImgIdx >= 0 ? `${viewingImgIdx + 1} / ${galleryImages.length}` : undefined}
-          onPrev={viewingImgIdx > 0 ? () => setViewing(galleryImages[viewingImgIdx - 1]) : undefined}
+          galleryLabel={viewingMediaIdx >= 0 ? `${viewingMediaIdx + 1} / ${galleryMedia.length}` : undefined}
+          onPrev={viewingMediaIdx > 0 ? () => setViewing(galleryMedia[viewingMediaIdx - 1]) : undefined}
           onNext={
-            viewingImgIdx >= 0 && viewingImgIdx < galleryImages.length - 1
-              ? () => setViewing(galleryImages[viewingImgIdx + 1])
+            viewingMediaIdx >= 0 && viewingMediaIdx < galleryMedia.length - 1
+              ? () => setViewing(galleryMedia[viewingMediaIdx + 1])
               : undefined
           }
           loadBlobUrl={(f) => {

@@ -353,3 +353,11 @@ export function IconRotate(props: IconProps) {
     </IconBase>
   );
 }
+
+export function IconPlay(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor" stroke="none" />
+    </IconBase>
+  );
+}

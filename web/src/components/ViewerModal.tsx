@@ -155,6 +155,7 @@ export function ViewerModal({
       }
       setLoading(true);
       setError('');
+      setBlobUrl('');
       try {
         if (kind === 'text') {
           const content = await loadText(file);
@@ -250,7 +251,7 @@ export function ViewerModal({
   });
 
   useEffect(() => {
-    if (kind !== 'image' || (!onPrev && !onNext)) return;
+    if ((kind !== 'image' && kind !== 'video') || (!onPrev && !onNext)) return;
     const onKey = (ev: KeyboardEvent) => {
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -551,20 +552,47 @@ export function ViewerModal({
       )}
 
       {tab !== 'history' && tab !== 'comments' && !loading && !error && kind === 'video' && blobUrl && (
-        <div className="relative">
-          <video
-            src={blobUrl}
-            controls
-            playsInline
-            preload="metadata"
-            onWaiting={() => setMediaBuffering(true)}
-            onCanPlay={() => setMediaBuffering(false)}
-            onPlaying={() => setMediaBuffering(false)}
-            className="max-h-[68dvh] w-full rounded-[var(--radius-md)] bg-black"
-          />
-          {mediaBuffering && (
-            <div className="pointer-events-none absolute top-3 right-3 rounded-[var(--radius-sm)] bg-black/70 px-2.5 py-1 text-xs font-medium text-white">
-              Memuat buffer...
+        <div className="flex flex-col gap-2">
+          <div className="relative">
+            <video
+              src={blobUrl}
+              controls
+              playsInline
+              preload="metadata"
+              onWaiting={() => setMediaBuffering(true)}
+              onCanPlay={() => setMediaBuffering(false)}
+              onPlaying={() => setMediaBuffering(false)}
+              className="max-h-[68dvh] w-full rounded-[var(--radius-md)] bg-black"
+            />
+            {mediaBuffering && (
+              <div className="pointer-events-none absolute top-3 right-3 rounded-[var(--radius-sm)] bg-black/70 px-2.5 py-1 text-xs font-medium text-white">
+                Memuat buffer...
+              </div>
+            )}
+          </div>
+          {(onPrev || onNext) && (
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                className="btn min-h-[44px] px-3 text-xs sm:min-h-[38px]"
+                onClick={onPrev}
+                disabled={!onPrev}
+              >
+                <IconChevronRight size={15} className="rotate-180" />
+                <span>Sebelumnya</span>
+              </button>
+              {galleryLabel && (
+                <span className="tabular-nums text-xs text-[var(--text-muted)]">{galleryLabel}</span>
+              )}
+              <button
+                type="button"
+                className="btn min-h-[44px] px-3 text-xs sm:min-h-[38px]"
+                onClick={onNext}
+                disabled={!onNext}
+              >
+                <span>Berikutnya</span>
+                <IconChevronRight size={15} />
+              </button>
             </div>
           )}
         </div>
@@ -701,9 +729,9 @@ export function ViewerModal({
           kind={kind}
           src={blobUrl}
           title={title}
-          galleryLabel={kind === 'image' ? galleryLabel : undefined}
-          onPrev={kind === 'image' ? onPrev : undefined}
-          onNext={kind === 'image' ? onNext : undefined}
+          galleryLabel={galleryLabel}
+          onPrev={onPrev}
+          onNext={onNext}
           onDownload={() => onDownload(file)}
           onClose={() => setLightboxOpen(false)}
         />

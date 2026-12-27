@@ -49,10 +49,10 @@ export function MediaLightbox({
       if (ev.key === 'Escape') {
         ev.stopPropagation();
         onClose();
-      } else if (kind === 'image' && ev.key === 'ArrowLeft' && onPrev) {
+      } else if (ev.key === 'ArrowLeft' && onPrev) {
         ev.preventDefault();
         onPrev();
-      } else if (kind === 'image' && ev.key === 'ArrowRight' && onNext) {
+      } else if (ev.key === 'ArrowRight' && onNext) {
         ev.preventDefault();
         onNext();
       }
@@ -69,7 +69,7 @@ export function MediaLightbox({
         }
       }
     };
-  }, [kind, onPrev, onNext, onClose]);
+  }, [onPrev, onNext, onClose]);
 
   const handleRotate = async () => {
     const orient = screen.orientation as OrientationWithLock | undefined;
@@ -105,22 +105,31 @@ export function MediaLightbox({
   };
 
   const handleTouchStart = (ev: React.TouchEvent) => {
-    if (kind !== 'image' || ev.touches.length !== 1) return;
-    touchStartRef.current = { x: ev.touches[0].clientX, y: ev.touches[0].clientY };
+    if (ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    // For video, ignore touches starting on the bottom native control bar (scrubbing/volume).
+    if (kind === 'video' && videoRef.current) {
+      const rect = videoRef.current.getBoundingClientRect();
+      if (t.clientY >= rect.bottom - 64) {
+        touchStartRef.current = null;
+        return;
+      }
+    }
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
   };
 
   const handleTouchMove = (ev: React.TouchEvent) => {
-    if (!touchStartRef.current || kind !== 'image' || ev.touches.length !== 1) return;
+    if (!touchStartRef.current || ev.touches.length !== 1) return;
     const dx = ev.touches[0].clientX - touchStartRef.current.x;
     const dy = ev.touches[0].clientY - touchStartRef.current.y;
-    if (Math.abs(dx) > Math.abs(dy)) {
+    const isHorizontal = kind === 'video' ? Math.abs(dx) > Math.abs(dy) * 1.5 : Math.abs(dx) > Math.abs(dy);
+    if (isHorizontal) {
       setDragX(dx * 0.45);
     }
   };
 
   const handleTouchEnd = (ev: React.TouchEvent) => {
-    if (!touchStartRef.current || kind !== 'image') {
-      touchStartRef.current = null;
+    if (!touchStartRef.current) {
       setDragX(0);
       return;
     }
@@ -130,7 +139,9 @@ export function MediaLightbox({
     touchStartRef.current = null;
     setDragX(0);
 
-    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)) {
+    const minSwipe = kind === 'video' ? 60 : 50;
+    const isHorizontal = kind === 'video' ? Math.abs(dx) > Math.abs(dy) * 1.5 : Math.abs(dx) > Math.abs(dy);
+    if (Math.abs(dx) >= minSwipe && isHorizontal) {
       if (dx < 0 && onNext) onNext();
       else if (dx > 0 && onPrev) onPrev();
     }
@@ -215,33 +226,37 @@ export function MediaLightbox({
             controls
             playsInline
             preload="metadata"
+            style={{
+              transform: dragX !== 0 ? `translateX(${dragX}px)` : undefined,
+              transition: dragX === 0 ? 'transform 180ms ease-out' : 'none',
+            }}
             className="max-h-full max-w-full bg-black"
           />
         )}
       </div>
 
       {/* Desktop / optional tap navigation arrows */}
-      {kind === 'image' && chromeVisible && onPrev && (
+      {chromeVisible && onPrev && (
         <button
           type="button"
           onClick={(ev) => {
             ev.stopPropagation();
             onPrev();
           }}
-          aria-label="Gambar sebelumnya"
+          aria-label="Media sebelumnya"
           className="absolute top-1/2 left-3 z-20 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/80"
         >
           <IconChevronRight size={22} className="rotate-180" />
         </button>
       )}
-      {kind === 'image' && chromeVisible && onNext && (
+      {chromeVisible && onNext && (
         <button
           type="button"
           onClick={(ev) => {
             ev.stopPropagation();
             onNext();
           }}
-          aria-label="Gambar berikutnya"
+          aria-label="Media berikutnya"
           className="absolute top-1/2 right-3 z-20 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/80"
         >
           <IconChevronRight size={22} />

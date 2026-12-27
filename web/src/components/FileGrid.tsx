@@ -8,6 +8,7 @@ import {
   IconFolder,
   IconFolderMove,
   IconImage,
+  IconPlay,
   IconShare,
   IconStar,
   IconTrash,
@@ -69,6 +70,64 @@ function ImageThumbnail({
   );
 }
 
+function VideoThumbnail({
+  file,
+  loadVideoThumbUrl,
+}: {
+  file: FileItem;
+  loadVideoThumbUrl: (file: FileItem) => Promise<string>;
+}) {
+  const [src, setSrc] = useState('');
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setFailed(false);
+    setSrc('');
+    loadVideoThumbUrl(file)
+      .then((url) => {
+        if (!active) return;
+        const withSeek = url.includes('#') ? url : `${url}#t=0.5`;
+        setSrc(withSeek);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [file.file_id, file.version]);
+
+  if (failed || !src) {
+    return (
+      <div className="relative flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)]">
+        <FileTypeIcon fileName={file.rel_path} variant="tile" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-black/90">
+      <video
+        src={src}
+        muted
+        playsInline
+        preload="metadata"
+        onError={() => setFailed(true)}
+        className="h-full w-full object-cover"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20"
+      >
+        <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-[2px]">
+          <IconPlay size={15} className="translate-x-[1px]" />
+        </span>
+      </span>
+    </div>
+  );
+}
+
 export function FileGrid({
   entries,
   canEdit,
@@ -78,6 +137,7 @@ export function FileGrid({
   starredIds,
   onToggleStar,
   loadThumbUrl,
+  loadVideoThumbUrl,
   onToggleSelect,
   onToggleSelectFolder,
   onOpenFolder,
@@ -104,6 +164,7 @@ export function FileGrid({
   starredIds?: Set<string>;
   onToggleStar?: (file: FileItem) => void;
   loadThumbUrl?: (file: FileItem) => Promise<string>;
+  loadVideoThumbUrl?: (file: FileItem) => Promise<string>;
   onToggleSelect?: (fileId: string) => void;
   onToggleSelectFolder?: (folderPath: string) => void;
   onOpenFolder: (path: string) => void;
@@ -181,7 +242,7 @@ export function FileGrid({
   };
 
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,185px),1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]">
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(210px,1fr))] sm:gap-3">
       {entries.map((entry) => {
         if (entry.kind === 'folder') {
           const isFolderSelected = Boolean(selectedFolders?.has(entry.path));
@@ -217,7 +278,7 @@ export function FileGrid({
                   // Ignore malformed drag payload.
                 }
               }}
-              className={`surface-card flex flex-col gap-2.5 p-3 transition-colors ${
+              className={`surface-card flex flex-col gap-2 p-2.5 transition-colors sm:p-3 ${
                 dropTarget === entry.path
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
                   : isFolderSelected
@@ -225,33 +286,36 @@ export function FileGrid({
                     : ''
               }`}
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex min-h-[28px] items-center justify-between gap-1">
                 <div className="flex items-center gap-2">
                   {showCheckboxes && onToggleSelectFolder && (
                     <input
                       type="checkbox"
+                      className="h-4 w-4 rounded"
                       checked={isFolderSelected}
                       aria-label={`Pilih folder ${entry.name}`}
                       onChange={() => onToggleSelectFolder(entry.path)}
                     />
                   )}
-                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)] text-[var(--accent)]">
-                    <IconFolder size={22} />
-                  </span>
                 </div>
                 <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
               </div>
               <button
                 type="button"
                 onClick={() => onOpenFolder(entry.path)}
-                className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left"
+                className="flex min-w-0 flex-1 flex-col items-start gap-2 text-left"
               >
-                <span className="line-clamp-2 w-full break-words text-sm font-semibold text-[var(--text)]">
-                  {entry.name}
-                </span>
-                <span className="text-xs text-[var(--text-muted)]">
-                  {entry.count} item · {formatBytes(entry.sizeBytes)}
-                </span>
+                <div className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)]/60 text-[var(--accent)]">
+                  <IconFolder size={30} />
+                </div>
+                <div className="min-w-0 w-full">
+                  <span className="line-clamp-2 block w-full break-words text-[13px] font-semibold text-[var(--text)] sm:text-sm">
+                    {entry.name}
+                  </span>
+                  <span className="tabular-nums text-[11px] text-[var(--text-muted)] sm:text-xs">
+                    {entry.count} item · {formatBytes(entry.sizeBytes)}
+                  </span>
+                </div>
               </button>
             </div>
           );
@@ -260,7 +324,9 @@ export function FileGrid({
         const f = entry.file;
         const isSelected = Boolean(selectedIds?.has(f.file_id));
         const isStar = Boolean(starredIds?.has(f.file_id));
-        const isImage = Boolean(loadThumbUrl) && previewKind(f.rel_path) === 'image';
+        const kind = previewKind(f.rel_path);
+        const isImage = Boolean(loadThumbUrl) && kind === 'image';
+        const isVideo = Boolean(loadVideoThumbUrl) && kind === 'video';
         return (
           <div
             key={`g-file:${f.file_id}`}
@@ -271,7 +337,7 @@ export function FileGrid({
               ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
               ev.dataTransfer.effectAllowed = 'move';
             }}
-            className={`surface-card flex flex-col gap-2.5 p-3 transition-colors ${
+            className={`surface-card flex flex-col gap-2 p-2.5 transition-colors sm:p-3 ${
               isSelected
                 ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
                 : isStar
@@ -279,7 +345,7 @@ export function FileGrid({
                   : ''
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex min-h-[28px] items-center justify-between gap-1">
               <div className="flex items-center gap-2">
                 {showCheckboxes && (
                   <input
@@ -290,7 +356,6 @@ export function FileGrid({
                     onChange={() => onToggleSelect?.(f.file_id)}
                   />
                 )}
-                {!isImage && <FileTypeIcon fileName={entry.name} variant="tile" />}
               </div>
               <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
             </div>
@@ -299,15 +364,23 @@ export function FileGrid({
               onClick={() => onOpenFile(f)}
               className="flex min-w-0 flex-1 flex-col items-start gap-2 text-left"
             >
-              {isImage && loadThumbUrl && <ImageThumbnail file={f} loadThumbUrl={loadThumbUrl} />}
+              {isImage && loadThumbUrl ? (
+                <ImageThumbnail file={f} loadThumbUrl={loadThumbUrl} />
+              ) : isVideo && loadVideoThumbUrl ? (
+                <VideoThumbnail file={f} loadVideoThumbUrl={loadVideoThumbUrl} />
+              ) : (
+                <div className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)]">
+                  <FileTypeIcon fileName={entry.name} variant="tile" />
+                </div>
+              )}
               <div className="min-w-0 w-full">
-                <span className="line-clamp-2 block w-full break-words text-sm font-medium text-[var(--text)]">
+                <span className="line-clamp-2 block w-full break-words text-[13px] font-medium text-[var(--text)] sm:text-sm">
                   {entry.name}
                 </span>
-                <span className="text-xs text-[var(--text-muted)] flex items-center gap-1">
+                <span className="flex items-center gap-1 tabular-nums text-[11px] text-[var(--text-muted)] sm:text-xs">
                   <span>{formatBytes(f.size_bytes)}</span>
                   {starredIds?.has(f.file_id) && (
-                    <IconStar size={13} filled className="shrink-0 text-[var(--warn)]" />
+                    <IconStar size={12} filled className="shrink-0 text-[var(--warn)]" />
                   )}
                 </span>
               </div>
