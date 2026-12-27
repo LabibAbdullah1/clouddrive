@@ -19,8 +19,8 @@ export function SplashScreen() {
     } catch {
       // Ignore storage errors.
     }
-    const fadeTimer = setTimeout(() => setPhase('fading'), 850);
-    const doneTimer = setTimeout(() => setPhase('done'), 1120);
+    const fadeTimer = setTimeout(() => setPhase('fading'), 2700);
+    const doneTimer = setTimeout(() => setPhase('done'), 3000);
     return () => {
       clearTimeout(fadeTimer);
       clearTimeout(doneTimer);

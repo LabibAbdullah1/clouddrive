@@ -1,5 +1,12 @@
-const CACHE_NAME = 'clouddrive-shell-v2';
-const SHELL_URLS = ['/manifest.webmanifest', '/icon.svg'];
+const CACHE_NAME = 'clouddrive-shell-v3';
+const SHELL_URLS = [
+  '/manifest.webmanifest',
+  '/icon.svg',
+  '/icon-maskable.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -149,6 +149,31 @@ export function AppShell({
 
         <div className="flex flex-col gap-2 border-t border-[var(--border)] p-3">
           <QuotaBar quota={quota} loading={quotaLoading} collapsed={collapsed} label={quotaLabel} />
+          {me && (
+            <div
+              className={`flex items-center gap-2.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] ${
+                collapsed ? 'justify-center p-1.5' : 'px-2.5 py-2'
+              }`}
+              title={`Masuk sebagai ${me.username} (${isSuperAdmin ? 'Admin' : 'Pengguna'})`}
+            >
+              <span
+                aria-hidden="true"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-xs font-semibold uppercase text-[var(--accent)]"
+              >
+                {me.username.slice(0, 1)}
+              </span>
+              {!collapsed && (
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 truncate text-xs font-semibold text-[var(--text)]">
+                    {me.username}
+                  </p>
+                  <p className="m-0 truncate text-[11px] text-[var(--text-muted)]">
+                    Masuk sebagai · {isSuperAdmin ? 'Admin' : 'Pengguna'}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
           {!collapsed && me && (
             <button
               type="button"
@@ -156,7 +181,7 @@ export function AppShell({
               onClick={onOpenPassword}
             >
               <IconKey size={15} />
-              <span className="truncate">{me.username} · Ganti password</span>
+              <span className="truncate">Ganti password</span>
             </button>
           )}
           <div className={`flex gap-1.5 ${collapsed ? 'flex-col' : ''}`}>
@@ -281,6 +306,24 @@ export function AppShell({
             </nav>
 
             <div className="flex flex-col gap-2.5 border-t border-[var(--border)] p-3">
+              {me && (
+                <div className="flex items-center gap-2.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2">
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-xs font-semibold uppercase text-[var(--accent)]"
+                  >
+                    {me.username.slice(0, 1)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="m-0 truncate text-sm font-semibold text-[var(--text)]">
+                      {me.username}
+                    </p>
+                    <p className="m-0 truncate text-xs text-[var(--text-muted)]">
+                      Masuk sebagai · {isSuperAdmin ? 'Admin' : 'Pengguna'}
+                    </p>
+                  </div>
+                </div>
+              )}
               <QuotaBar quota={quota} loading={quotaLoading} label={quotaLabel} />
               <button
                 type="button"
