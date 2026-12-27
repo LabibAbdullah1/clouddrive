@@ -33,9 +33,7 @@ import {
   IconGrid,
   IconList,
   IconMoon,
-  IconPlus,
   IconSun,
-  IconUpload,
 } from '../lib/icons';
 import type {
   DirEntry,
@@ -45,6 +43,7 @@ import type {
   UploadProgressItem,
   ViewMode,
 } from '../lib/types';
+import { CreateActionMenu } from '../components/CreateActionMenu';
 import { CustomSelect } from '../components/CustomSelect';
 import { FileGrid } from '../components/FileGrid';
 import { FileTable } from '../components/FileTable';
@@ -225,6 +224,14 @@ export function SharePortalPage({
     () => buildShareEntries(files, knownFolders, cwd, sortBy, typeFilter),
     [files, knownFolders, cwd, sortBy, typeFilter],
   );
+  const galleryImages = useMemo(
+    () =>
+      entries
+        .filter((e): e is Extract<DirEntry, { kind: 'file' }> => e.kind === 'file' && previewKind(e.file.rel_path) === 'image')
+        .map((e) => e.file),
+    [entries],
+  );
+  const viewingImgIdx = viewing ? galleryImages.findIndex((f) => f.file_id === viewing.file_id) : -1;
   const crumbs = cwd ? cwd.split('/') : [];
 
   const downloadFile = (file?: FileItem) => {
@@ -281,7 +288,7 @@ export function SharePortalPage({
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--text)]">
-      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
+      <header className="fixed inset-x-0 top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
         <div className="flex h-14 w-full items-center justify-between gap-2 px-3 sm:px-5 lg:px-7">
           <div className="flex min-w-0 items-center gap-2">
             <a
@@ -330,7 +337,7 @@ export function SharePortalPage({
         </div>
       </header>
 
-      <main className="w-full flex-1 px-3 py-5 sm:px-5 lg:px-7">
+      <main className="w-full flex-1 px-3 pt-[72px] pb-24 sm:px-5 sm:pt-[76px] lg:px-7">
         {loading && <LoadingState message="Memuat konten bersama..." />}
         {!loading && error && <ErrorState message={error} onRetry={() => void load()} />}
 
@@ -421,36 +428,17 @@ export function SharePortalPage({
                         ev.currentTarget.value = '';
                       }}
                     />
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      <IconUpload size={16} />
-                      <span>Upload</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
+                    <CreateActionMenu
+                      onUploadFile={() => fileInputRef.current?.click()}
+                      onNewFolder={() => {
                         setModalError('');
                         setNewFolderOpen(true);
                       }}
-                    >
-                      <IconPlus size={16} />
-                      <span>Folder</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
+                      onNewFile={() => {
                         setModalError('');
                         setNewFileOpen(true);
                       }}
-                    >
-                      <IconPlus size={16} />
-                      <span>File</span>
-                    </button>
+                    />
                   </>
                 )}
                 <CustomSelect<TypeFilter>
@@ -540,6 +528,13 @@ export function SharePortalPage({
         <ViewerModal
           file={viewing}
           canEdit={canEdit}
+          galleryLabel={viewingImgIdx >= 0 ? `${viewingImgIdx + 1} / ${galleryImages.length}` : undefined}
+          onPrev={viewingImgIdx > 0 ? () => setViewing(galleryImages[viewingImgIdx - 1]) : undefined}
+          onNext={
+            viewingImgIdx >= 0 && viewingImgIdx < galleryImages.length - 1
+              ? () => setViewing(galleryImages[viewingImgIdx + 1])
+              : undefined
+          }
           loadBlobUrl={async (f) =>
             isFolder
               ? shareUrl(cfg, '/download', { file_id: f.file_id, inline: '1' })
@@ -550,6 +545,7 @@ export function SharePortalPage({
               isFolder
                 ? shareUrl(cfg, '/download', { file_id: f.file_id, inline: '1' })
                 : shareUrl(cfg, '/download', { inline: '1' }),
+              { cache: 'no-store' },
             );
             if (!res.ok) throw new Error('Gagal membuka isi file.');
             return res.text();
@@ -679,6 +675,10 @@ export function SharePortalPage({
               <input
                 id="sh-login-u"
                 className="input"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={loginUser}
                 onChange={(ev) => setLoginUser(ev.target.value)}
                 required
@@ -693,6 +693,7 @@ export function SharePortalPage({
                 id="sh-login-p"
                 type="password"
                 className="input"
+                autoComplete="current-password"
                 value={loginPass}
                 onChange={(ev) => setLoginPass(ev.target.value)}
                 required

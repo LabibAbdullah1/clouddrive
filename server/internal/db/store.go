@@ -237,6 +237,21 @@ func (s *Store) UpdateUserPassword(ctx context.Context, userID, passwordHash str
 	return nil
 }
 
+func (s *Store) UpdateUsername(ctx context.Context, userID, newUsername string) error {
+	res, err := s.sql.ExecContext(ctx,
+		`UPDATE users SET username = ? WHERE user_id = ?`,
+		newUsername, userID,
+	)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func (s *Store) UpdateUserQuota(ctx context.Context, userID string, quotaBytes int64) error {
 	if quotaBytes < 0 {
 		quotaBytes = 0

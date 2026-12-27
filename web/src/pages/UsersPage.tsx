@@ -1,16 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   adminCreateUser,
   adminDeleteUser,
   adminResetUserPassword,
   adminSetUserSuspended,
+  adminUpdateUsername,
   adminUpdateUserQuota,
   downloadAdminBackupDB,
   fetchAdminOverview,
   type AdminOverview,
 } from '../lib/api';
 import { formatBytes, formatDate } from '../lib/format';
-import { IconDownload, IconKey, IconPlus, IconRefresh, IconTrash } from '../lib/icons';
+import {
+  IconClose,
+  IconDownload,
+  IconEdit,
+  IconKey,
+  IconPlus,
+  IconRefresh,
+  IconSearch,
+  IconTrash,
+} from '../lib/icons';
 import type { ManagedUser, UserProfile } from '../lib/types';
 import { CustomSelect } from '../components/CustomSelect';
 import { ModalFrame } from '../components/Modals';
@@ -34,9 +44,16 @@ export function UsersPage({
   const [createOpen, setCreateOpen] = useState(false);
   const [quotaTarget, setQuotaTarget] = useState<ManagedUser | null>(null);
   const [resetTarget, setResetTarget] = useState<ManagedUser | null>(null);
+  const [renameTarget, setRenameTarget] = useState<ManagedUser | null>(null);
+  const [renameValue, setRenameValue] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<ManagedUser | null>(null);
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState('');
+
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
+  const [pageSize, setPageSize] = useState<'10' | '25' | '50'>('10');
+  const [page, setPage] = useState(1);
 
   const [newUsername, setNewUsername] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -62,6 +79,30 @@ export function UsersPage({
   useEffect(() => {
     void loadOverview();
   }, [loadOverview, users.length]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter, pageSize]);
+
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return users.filter((u) => {
+      if (statusFilter === 'active' && u.is_suspended) return false;
+      if (statusFilter === 'suspended' && !u.is_suspended) return false;
+      if (!q) return true;
+      return (
+        u.username.toLowerCase().includes(q) ||
+        u.role.toLowerCase().includes(q) ||
+        (u.root_prefix || '').toLowerCase().includes(q)
+      );
+    });
+  }, [users, search, statusFilter]);
+
+  const perPage = Number(pageSize);
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / perPage));
+  const currentPage = Math.min(page, totalPages);
+  const startIdx = (currentPage - 1) * perPage;
+  const pagedUsers = filteredUsers.slice(startIdx, startIdx + perPage);
 
   return (
     <div>
@@ -167,8 +208,78 @@ export function UsersPage({
       )}
 
       {!loading && !error && users.length > 0 && (
-        <div className="flex flex-col gap-3">
-          {users.map((u) => {
+        <>
+          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <IconSearch
+                size={16}
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]"
+              />
+              <input
+                type="search"
+                className={`input pl-9 ${search ? 'pr-10' : ''}`}
+                placeholder="Cari username, role, atau ruang"
+                aria-label="Cari pengguna"
+                value={search}
+                onChange={(ev) => setSearch(ev.target.value)}
+              />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="Hapus pencarian pengguna"
+                  onClick={() => setSearch('')}
+                  className="btn btn-ghost absolute top-1/2 right-1 min-h-[34px] min-w-[34px] -translate-y-1/2 px-1.5"
+                >
+                  <IconClose size={15} />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <CustomSelect<'all' | 'active' | 'suspended'>
+                compact
+                value={statusFilter}
+                onChange={setStatusFilter}
+                ariaLabel="Filter status akun"
+                options={[
+                  { value: 'all', label: 'Semua status' },
+                  { value: 'active', label: 'Aktif' },
+                  { value: 'suspended', label: 'Nonaktif' },
+                ]}
+              />
+              <CustomSelect<'10' | '25' | '50'>
+                compact
+                value={pageSize}
+                onChange={setPageSize}
+                ariaLabel="Jumlah pengguna per halaman"
+                options={[
+                  { value: '10', label: '10 / hal' },
+                  { value: '25', label: '25 / hal' },
+                  { value: '50', label: '50 / hal' },
+                ]}
+              />
+            </div>
+          </div>
+
+          {filteredUsers.length === 0 ? (
+            <EmptyState
+              title="Pengguna tidak ditemukan"
+              description={`Tidak ada akun yang cocok dengan filter${search ? ` "${search}"` : ''}.`}
+              action={
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setSearch('');
+                    setStatusFilter('all');
+                  }}
+                >
+                  Reset filter
+                </button>
+              }
+            />
+          ) : (
+            <div className="flex flex-col gap-3">
+              {pagedUsers.map((u) => {
             const isSelf = u.user_id === me.user_id;
             const hasCap = u.quota_bytes > 0;
             const pct = hasCap ? Math.min(100, Math.round((u.used_bytes / u.quota_bytes) * 100)) : 0;
@@ -223,7 +334,19 @@ export function UsersPage({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      className="btn min-h-[38px] text-xs"
+                      className="btn min-h-[40px] text-xs sm:min-h-[38px]"
+                      onClick={() => {
+                        setModalError('');
+                        setRenameValue(u.username);
+                        setRenameTarget(u);
+                      }}
+                    >
+                      <IconEdit size={14} />
+                      <span>Ubah username</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn min-h-[40px] text-xs sm:min-h-[38px]"
                       onClick={() => {
                         setModalError('');
                         setEditQuotaGB(u.quota_bytes > 0 ? String(Math.max(0.1, Number((u.quota_bytes / GB).toFixed(2)))) : '0');
@@ -281,13 +404,103 @@ export function UsersPage({
               </article>
             );
           })}
-        </div>
+            </div>
+          )}
+
+          {filteredUsers.length > 0 && (
+            <div className="mt-4 flex flex-col gap-2 border-t border-[var(--border)] pt-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="m-0 tabular-nums text-xs text-[var(--text-muted)]">
+                Menampilkan {startIdx + 1}-{Math.min(startIdx + perPage, filteredUsers.length)} dari {filteredUsers.length} pengguna
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="btn min-h-[42px] px-3 text-xs sm:min-h-[36px]"
+                  disabled={currentPage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  Sebelumnya
+                </button>
+                <span className="tabular-nums text-xs font-medium text-[var(--text)]">
+                  Hal {currentPage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="btn min-h-[42px] px-3 text-xs sm:min-h-[36px]"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Berikutnya
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {renameTarget && (
+        <ModalFrame title="Ubah username" subtitle={renameTarget.username} onClose={() => setRenameTarget(null)}>
+          <form
+            className="flex flex-col gap-3.5"
+            autoComplete="off"
+            onSubmit={async (ev) => {
+              ev.preventDefault();
+              setBusy(true);
+              setModalError('');
+              try {
+                await adminUpdateUsername(renameTarget.user_id, renameValue.trim().toLowerCase());
+                setRenameTarget(null);
+                await onRefresh();
+              } catch (err) {
+                setModalError(err instanceof Error ? err.message : 'Gagal mengubah username.');
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <div>
+              <label htmlFor="rename-username-input" className="mb-1.5 block text-sm font-medium">
+                Username baru
+              </label>
+              <input
+                id="rename-username-input"
+                name="rename_account_handle"
+                className="input mono"
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={renameValue}
+                onChange={(ev) => setRenameValue(ev.target.value)}
+                required
+                autoFocus
+              />
+              <p className="mt-1.5 mb-0 text-xs text-[var(--text-muted)]">
+                Folder penyimpanan internal (<span className="mono">{renameTarget.root_prefix || '/'}</span>) tidak berubah, sehingga seluruh file tetap aman.
+              </p>
+            </div>
+            {modalError && (
+              <p className="m-0 rounded-[var(--radius-sm)] border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]" role="alert">
+                {modalError}
+              </p>
+            )}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button type="button" className="btn" onClick={() => setRenameTarget(null)} disabled={busy}>
+                Batal
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                {busy ? 'Menyimpan...' : 'Simpan'}
+              </button>
+            </div>
+          </form>
+        </ModalFrame>
       )}
 
       {createOpen && (
         <ModalFrame title="Tambah user baru" onClose={() => setCreateOpen(false)}>
           <form
             className="flex flex-col gap-3.5"
+            autoComplete="off"
             onSubmit={async (ev) => {
               ev.preventDefault();
               const gbVal = parseFloat(newQuotaGB);
@@ -319,7 +532,12 @@ export function UsersPage({
               </label>
               <input
                 id="u-name"
+                name="new_account_username"
                 className="input"
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 placeholder="contoh: budi"
                 value={newUsername}
                 onChange={(ev) => setNewUsername(ev.target.value)}
@@ -333,8 +551,10 @@ export function UsersPage({
               </label>
               <input
                 id="u-pass"
+                name="new_account_password"
                 type="password"
                 className="input"
+                autoComplete="new-password"
                 value={newPassword}
                 onChange={(ev) => setNewPassword(ev.target.value)}
                 required
@@ -451,6 +671,7 @@ export function UsersPage({
         <ModalFrame title={`Reset password: ${resetTarget.username}`} onClose={() => setResetTarget(null)}>
           <form
             className="flex flex-col gap-3.5"
+            autoComplete="off"
             onSubmit={async (ev) => {
               ev.preventDefault();
               setBusy(true);
@@ -474,8 +695,10 @@ export function UsersPage({
               </label>
               <input
                 id="rp-pass"
+                name="reset_account_password"
                 type="password"
                 className="input"
+                autoComplete="new-password"
                 value={resetPassword}
                 onChange={(ev) => setResetPassword(ev.target.value)}
                 required

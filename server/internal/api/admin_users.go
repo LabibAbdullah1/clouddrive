@@ -223,6 +223,46 @@ func (s *Server) handleAdminResetUserPassword(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) handleAdminUpdateUsername(w http.ResponseWriter, r *http.Request) {
+	me, _ := userFromContext(r.Context())
+	userID := r.PathValue("user_id")
+	var req struct {
+		Username string `json:"username"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body", false)
+		return
+	}
+	newName := strings.ToLower(strings.TrimSpace(req.Username))
+	if !validUsernameRe.MatchString(newName) {
+		writeError(w, http.StatusBadRequest, "INVALID_USERNAME", "username hanya boleh huruf kecil, angka, titik, garis bawah, atau strip (2-32 karakter)", false)
+		return
+	}
+	if reservedNames[newName] {
+		writeError(w, http.StatusBadRequest, "INVALID_USERNAME", "username tersebut tidak diperbolehkan", false)
+		return
+	}
+	target, err := s.db.GetUserByID(r.Context(), userID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "user tidak ditemukan", false)
+		return
+	}
+	if target.Username == newName {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if existing, err := s.db.GetUserByUsername(r.Context(), newName); err == nil && existing.UserID != userID {
+		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "username sudah digunakan oleh akun lain", false)
+		return
+	}
+	if err := s.db.UpdateUsername(r.Context(), userID, newName); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "gagal memperbarui username", true)
+		return
+	}
+	s.audit(r, me.UserID, me.Username, "user.rename", target.Username+" -> "+newName)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 	me, _ := userFromContext(r.Context())
 	userID := r.PathValue("user_id")

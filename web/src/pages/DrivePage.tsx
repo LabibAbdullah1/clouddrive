@@ -35,15 +35,14 @@ import {
   IconChevronRight,
   IconGrid,
   IconList,
-  IconPlus,
   IconRefresh,
   IconUpload,
-  IconFolder,
 } from '../lib/icons';
 import type { DirEntry, FileItem, UploadProgressItem, ViewMode } from '../lib/types';
 import { BulkActionBar } from '../components/BulkActionBar';
 import { ClipboardBar, type ClipboardItem } from '../components/ClipboardBar';
 import { CommandPalette } from '../components/CommandPalette';
+import { CreateActionMenu } from '../components/CreateActionMenu';
 import { CustomSelect } from '../components/CustomSelect';
 import { FileGrid } from '../components/FileGrid';
 import { DRAG_ITEM_MIME, FileTable, type DragMovePayload } from '../components/FileTable';
@@ -178,9 +177,6 @@ export function DrivePage({
   const [viewing, setViewing] = useState<FileItem | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFileOpen, setNewFileOpen] = useState(false);
-  const [uploadMenuOpen, setUploadMenuOpen] = useState(false);
-  const [fabOpen, setFabOpen] = useState(false);
-  const uploadMenuRef = useRef<HTMLDivElement | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchFocusTick, setSearchFocusTick] = useState(0);
   const [renaming, setRenaming] = useState<FileItem | null>(null);
@@ -445,33 +441,6 @@ export function DrivePage({
   });
 
   useEffect(() => {
-    if (!uploadMenuOpen) return;
-    const onPointer = (ev: MouseEvent) => {
-      if (uploadMenuRef.current && !uploadMenuRef.current.contains(ev.target as Node)) {
-        setUploadMenuOpen(false);
-      }
-    };
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setUploadMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onPointer);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointer);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [uploadMenuOpen]);
-
-  useEffect(() => {
-    if (!fabOpen) return;
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setFabOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [fabOpen]);
-
-  useEffect(() => {
     const hasUploading = uploads.some((u) => u.status === 'uploading');
     if (!hasUploading) return;
     const onBeforeUnload = (ev: BeforeUnloadEvent) => {
@@ -700,7 +669,7 @@ export function DrivePage({
           </nav>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <div className="flex items-center">
           <input
             ref={fileInputRef}
             type="file"
@@ -722,71 +691,19 @@ export function DrivePage({
               ev.currentTarget.value = '';
             }}
           />
-          <div ref={uploadMenuRef} className="relative hidden sm:block">
-            <button
-              type="button"
-              className="btn btn-primary"
-              aria-haspopup="menu"
-              aria-expanded={uploadMenuOpen}
-              onClick={() => setUploadMenuOpen((v) => !v)}
-            >
-              <IconUpload size={16} />
-              <span>Upload</span>
-            </button>
-            {uploadMenuOpen && (
-              <div
-                role="menu"
-                className="absolute right-0 top-full z-40 mt-1.5 min-w-[180px] rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-[var(--shadow-overlay)]"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="flex min-h-[38px] w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
-                  onClick={() => {
-                    setUploadMenuOpen(false);
-                    fileInputRef.current?.click();
-                  }}
-                >
-                  <IconUpload size={16} className="text-[var(--accent)]" />
-                  <span>Upload file</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="flex min-h-[38px] w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
-                  onClick={() => {
-                    setUploadMenuOpen(false);
-                    folderInputRef.current?.click();
-                  }}
-                >
-                  <IconFolder size={16} className="text-[var(--accent)]" />
-                  <span>Upload folder</span>
-                </button>
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
+          <CreateActionMenu
+            hasBottomNav
+            onUploadFile={() => fileInputRef.current?.click()}
+            onUploadFolder={() => folderInputRef.current?.click()}
+            onNewFolder={() => {
               setModalError('');
               setNewFolderOpen(true);
             }}
-          >
-            <IconPlus size={16} />
-            <span>Folder</span>
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
+            onNewFile={() => {
               setModalError('');
               setNewFileOpen(true);
             }}
-          >
-            <IconPlus size={16} />
-            <span>File</span>
-          </button>
+          />
         </div>
       </div>
 
@@ -1365,67 +1282,6 @@ export function DrivePage({
           }}
         />
       )}
-
-      {/* Mobile hero floating upload button with 2-option speed dial */}
-      <div className="sm:hidden">
-        {fabOpen && (
-          <div
-            className="overlay-backdrop fixed inset-0 z-30"
-            aria-hidden="true"
-            onClick={() => setFabOpen(false)}
-          />
-        )}
-        <div className="fixed right-4 bottom-[calc(72px+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2.5">
-          {fabOpen && (
-            <div role="menu" aria-label="Pilihan upload" className="flex flex-col items-end gap-2">
-              <button
-                type="button"
-                role="menuitem"
-                className="fab-pop flex min-h-[46px] items-center gap-3 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--text)] shadow-[var(--shadow-overlay)] active:scale-[0.98]"
-                onClick={() => {
-                  setFabOpen(false);
-                  folderInputRef.current?.click();
-                }}
-              >
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)] text-[var(--accent)]">
-                  <IconFolder size={16} />
-                </span>
-                <span>Upload folder</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="fab-pop flex min-h-[46px] items-center gap-3 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--text)] shadow-[var(--shadow-overlay)] active:scale-[0.98]"
-                style={{ animationDelay: '35ms' }}
-                onClick={() => {
-                  setFabOpen(false);
-                  fileInputRef.current?.click();
-                }}
-              >
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)] text-[var(--accent)]">
-                  <IconUpload size={16} />
-                </span>
-                <span>Upload file</span>
-              </button>
-            </div>
-          )}
-
-          <button
-            type="button"
-            aria-label={fabOpen ? 'Tutup menu upload' : 'Upload file atau folder'}
-            aria-expanded={fabOpen}
-            aria-haspopup="menu"
-            onClick={() => setFabOpen((v) => !v)}
-            className="inline-flex h-14 min-w-[56px] items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-text)] shadow-[var(--shadow-overlay)] transition-transform duration-150 active:scale-95"
-          >
-            <IconPlus
-              size={22}
-              className={`transition-transform duration-200 ${fabOpen ? 'rotate-45' : ''}`}
-            />
-            {!fabOpen && <span>Upload</span>}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

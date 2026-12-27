@@ -141,6 +141,7 @@ export function SecurityPage() {
                       id="totp-verify"
                       className="input mono"
                       inputMode="numeric"
+                      autoComplete="one-time-code"
                       maxLength={6}
                       placeholder="123456"
                       value={code}
@@ -183,6 +184,7 @@ export function SecurityPage() {
                     id="totp-dis-pw"
                     type="password"
                     className="input"
+                    autoComplete="current-password"
                     value={disablePw}
                     onChange={(ev) => setDisablePw(ev.target.value)}
                     required

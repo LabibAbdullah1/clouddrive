@@ -324,8 +324,10 @@ export function CreateShareModal({
           </label>
           <input
             id="share-pw"
+            name="share_link_secret"
             type="password"
             className="input"
+            autoComplete="new-password"
             placeholder="Kosongkan jika tanpa password"
             value={password}
             onChange={(ev) => setPassword(ev.target.value)}
@@ -407,8 +409,10 @@ export function ManageShareModal({
           </label>
           <input
             id="manage-pw"
+            name="share_link_secret_edit"
             type="password"
             className="input"
+            autoComplete="new-password"
             disabled={removePassword}
             placeholder="Kosongkan jika tidak diubah"
             value={newPassword}

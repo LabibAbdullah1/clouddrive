@@ -303,6 +303,14 @@ export async function adminSetUserSuspended(userId: string, suspended: boolean):
   });
 }
 
+export async function adminUpdateUsername(userId: string, username: string): Promise<void> {
+  await request(`/api/v1/admin/users/${encodeURIComponent(userId)}/username`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username }),
+  });
+}
+
 export async function downloadAdminBackupDB(): Promise<void> {
   const url = await fetchAuthenticatedBlobUrl('/api/v1/admin/backup-db');
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);

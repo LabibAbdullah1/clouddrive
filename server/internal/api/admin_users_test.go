@@ -272,3 +272,70 @@ func TestMultiDeviceWebLoginAndIsolation(t *testing.T) {
 		t.Fatalf("sariLegacy = %d, want 200", rec.Code)
 	}
 }
+
+func TestAdminUpdateUsernameKeepsRootPrefix(t *testing.T) {
+	srv, _, adminTok := newMultiUserTestServer(t)
+
+	// Create user "rina" and store a file in her private space.
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPost, "/api/v1/admin/users", adminTok, map[string]any{
+		"username":    "rina",
+		"password":    "rinapassword123",
+		"quota_bytes": 1024 * 1024,
+	}))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create rina = %d %s", rec.Code, rec.Body.String())
+	}
+	var rina struct {
+		UserID string `json:"user_id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &rina)
+	rinaTok := doLogin(t, srv, "rina", "rinapassword123", "rina-web")
+
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPost, "/api/v1/files/create", rinaTok, map[string]string{
+		"rel_path": "catatan.txt",
+		"content":  "tetap aman",
+	}))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("rina create file = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Rename "rina" -> "rinabaru".
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPatch, "/api/v1/admin/users/"+rina.UserID+"/username", adminTok, map[string]string{
+		"username": "rinabaru",
+	}))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("rename username = %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Old username login must fail (401).
+	oldBody, _ := json.Marshal(map[string]string{
+		"username":  "rina",
+		"password":  "rinapassword123",
+		"client_id": "rina-old",
+	})
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(oldBody)))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("old username login = %d, want 401", rec.Code)
+	}
+
+	// New username login succeeds and sees the original file intact.
+	newTok := doLogin(t, srv, "rinabaru", "rinapassword123", "rina-new")
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodGet, "/api/v1/files", newTok, nil))
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte("catatan.txt")) {
+		t.Fatalf("expected original file under renamed user, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Renaming to existing username "admin" must be rejected.
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, authedReq(http.MethodPatch, "/api/v1/admin/users/"+rina.UserID+"/username", adminTok, map[string]string{
+		"username": "admin",
+	}))
+	if rec.Code != http.StatusBadRequest && rec.Code != http.StatusConflict {
+		t.Fatalf("rename to reserved/existing = %d, want 400/409", rec.Code)
+	}
+}

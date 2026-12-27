@@ -338,6 +338,7 @@ export function App() {
                 id="self-pw-cur"
                 type="password"
                 className="input"
+                autoComplete="current-password"
                 value={pwCur}
                 onChange={(ev) => setPwCur(ev.target.value)}
                 required
@@ -352,6 +353,7 @@ export function App() {
                 id="self-pw-new"
                 type="password"
                 className="input"
+                autoComplete="new-password"
                 value={pwNew}
                 onChange={(ev) => setPwNew(ev.target.value)}
                 required

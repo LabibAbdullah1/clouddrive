@@ -111,6 +111,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/admin/backup-db", s.requireSuperAdmin(s.handleAdminBackupDB))
 	s.mux.HandleFunc("POST /api/v1/admin/users", s.requireSuperAdmin(s.handleAdminCreateUser))
 	s.mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/suspend", s.requireSuperAdmin(s.handleAdminSetUserSuspended))
+	s.mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/username", s.requireSuperAdmin(s.handleAdminUpdateUsername))
 	s.mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/quota", s.requireSuperAdmin(s.handleAdminUpdateUserQuota))
 	s.mux.HandleFunc("PATCH /api/v1/admin/users/{user_id}/password", s.requireSuperAdmin(s.handleAdminResetUserPassword))
 	s.mux.HandleFunc("DELETE /api/v1/admin/users/{user_id}", s.requireSuperAdmin(s.handleAdminDeleteUser))
