@@ -35,6 +35,8 @@ export function FileTable({
   onToggleStar,
   onToggleSelect,
   onToggleSelectFolder,
+  onSelectSingleFile,
+  onSelectSingleFolder,
   onToggleSelectAll,
   onOpenFolder,
   onOpenFile,
@@ -62,6 +64,8 @@ export function FileTable({
   onToggleStar?: (file: FileItem) => void;
   onToggleSelect?: (fileId: string) => void;
   onToggleSelectFolder?: (folderPath: string) => void;
+  onSelectSingleFile?: (fileId: string) => void;
+  onSelectSingleFolder?: (folderPath: string) => void;
   onToggleSelectAll?: (fileIds: string[], folderPaths: string[], checked: boolean) => void;
   onOpenFolder: (path: string) => void;
   onOpenFile: (file: FileItem) => void;
@@ -86,6 +90,7 @@ export function FileTable({
   const selectableIds = selectableFiles.map((e) => e.file.file_id);
   const selectableFolderPaths = selectableFolderEntries.map((e) => e.path);
   const showCheckboxes = Boolean(selectedIds && onToggleSelect);
+  const selectionMode = showCheckboxes && ((selectedIds?.size ?? 0) + (selectedFolders?.size ?? 0) > 0);
   const totalSelectable = selectableIds.length + (onToggleSelectFolder ? selectableFolderPaths.length : 0);
   const allChecked =
     showCheckboxes &&
@@ -212,7 +217,17 @@ export function FileTable({
                         // Ignore malformed drag payload.
                       }
                     }}
-                    className={`transition-colors ${
+                    onClick={(ev) => {
+                      if (!showCheckboxes) {
+                        onOpenFolder(entry.path);
+                        return;
+                      }
+                      if (ev.ctrlKey || ev.metaKey) onToggleSelectFolder?.(entry.path);
+                      else if (onSelectSingleFolder) onSelectSingleFolder(entry.path);
+                      else onOpenFolder(entry.path);
+                    }}
+                    onDoubleClick={() => onOpenFolder(entry.path)}
+                    className={`cursor-pointer select-none transition-colors ${
                       dropTarget === entry.path
                         ? 'bg-[var(--accent-soft)] ring-2 ring-inset ring-[var(--accent)]'
                         : isFolderSelected
@@ -227,20 +242,17 @@ export function FileTable({
                             type="checkbox"
                             checked={isFolderSelected}
                             aria-label={`Pilih folder ${entry.name}`}
+                            onClick={(ev) => ev.stopPropagation()}
                             onChange={() => onToggleSelectFolder(entry.path)}
                           />
                         )}
                       </td>
                     )}
                     <td className="min-w-0 px-3 py-2.5">
-                      <button
-                        type="button"
-                        onClick={() => onOpenFolder(entry.path)}
-                        className="flex w-full min-w-0 items-center gap-2.5 text-left font-medium text-[var(--text)]"
-                      >
+                      <div className="flex w-full min-w-0 items-center gap-2.5 text-left font-medium text-[var(--text)]">
                         <FolderTypeIcon variant="inline" />
                         <span className="truncate">{entry.name}</span>
-                      </button>
+                      </div>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs text-[var(--text-muted)]">
                       {formatBytes(entry.sizeBytes)}
@@ -249,7 +261,9 @@ export function FileTable({
                       Folder · {entry.count} item
                     </td>
                     <td className="py-2 pr-3 text-right">
-                      <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
+                      {!selectionMode && (
+                        <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
+                      )}
                     </td>
                   </tr>
                 );
@@ -268,7 +282,17 @@ export function FileTable({
                     ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
                     ev.dataTransfer.effectAllowed = 'move';
                   }}
-                  className={`transition-colors ${
+                  onClick={(ev) => {
+                    if (!showCheckboxes) {
+                      onOpenFile(f);
+                      return;
+                    }
+                    if (ev.ctrlKey || ev.metaKey) onToggleSelect?.(f.file_id);
+                    else if (onSelectSingleFile) onSelectSingleFile(f.file_id);
+                    else onOpenFile(f);
+                  }}
+                  onDoubleClick={() => onOpenFile(f)}
+                  className={`cursor-pointer select-none transition-colors ${
                     isSelected
                       ? 'bg-[var(--accent-soft)]/55'
                       : isStar
@@ -283,22 +307,19 @@ export function FileTable({
                         className="h-4 w-4 rounded"
                         checked={isSelected}
                         aria-label={`Pilih ${entry.name}`}
+                        onClick={(ev) => ev.stopPropagation()}
                         onChange={() => onToggleSelect?.(f.file_id)}
                       />
                     </td>
                   )}
                   <td className="min-w-0 px-3 py-2.5">
-                    <button
-                      type="button"
-                      onClick={() => onOpenFile(f)}
-                      className="flex w-full min-w-0 items-center gap-2.5 text-left font-medium text-[var(--text)]"
-                    >
+                    <div className="flex w-full min-w-0 items-center gap-2.5 text-left font-medium text-[var(--text)]">
                       <FileTypeIcon fileName={entry.name} variant="inline" />
                       <span className="truncate">{entry.name}</span>
                       {starredIds?.has(f.file_id) && (
                         <IconStar size={14} filled className="shrink-0 text-[var(--warn)]" />
                       )}
-                    </button>
+                    </div>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs text-[var(--text-muted)]">
                     {formatBytes(f.size_bytes)}
@@ -307,7 +328,9 @@ export function FileTable({
                     {formatDate(f.updated_at)}
                   </td>
                   <td className="py-2 pr-3 text-right">
-                    <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
+                    {!selectionMode && (
+                      <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
+                    )}
                   </td>
                 </tr>
               );
@@ -324,7 +347,11 @@ export function FileTable({
             return (
               <li
                 key={`m-dir:${entry.path}`}
-                className={`flex items-center gap-2 px-3 py-3 ${isFolderSelected ? 'bg-[var(--accent-soft)]/55' : ''}`}
+                onClick={() => {
+                  if (selectionMode) onToggleSelectFolder?.(entry.path);
+                  else onOpenFolder(entry.path);
+                }}
+                className={`flex cursor-pointer select-none items-center gap-2 px-3 py-3 ${isFolderSelected ? 'bg-[var(--accent-soft)]/55' : ''}`}
               >
                 {showCheckboxes && onToggleSelectFolder && (
                   <input
@@ -332,14 +359,11 @@ export function FileTable({
                     className="shrink-0"
                     checked={isFolderSelected}
                     aria-label={`Pilih folder ${entry.name}`}
+                    onClick={(ev) => ev.stopPropagation()}
                     onChange={() => onToggleSelectFolder(entry.path)}
                   />
                 )}
-                <button
-                  type="button"
-                  onClick={() => onOpenFolder(entry.path)}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                >
+                <div className="flex min-w-0 flex-1 items-center gap-3 text-left">
                   <FolderTypeIcon variant="inline" />
                   <div className="min-w-0 flex-1">
                     <p className="m-0 truncate text-[15px] font-medium text-[var(--text)]">
@@ -349,8 +373,10 @@ export function FileTable({
                       {entry.count} item · {formatBytes(entry.sizeBytes)}
                     </p>
                   </div>
-                </button>
-                <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
+                </div>
+                {!selectionMode && (
+                  <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
+                )}
               </li>
             );
           }
@@ -361,7 +387,11 @@ export function FileTable({
           return (
             <li
               key={`m-file:${f.file_id}`}
-              className={`flex items-center gap-2 px-3 py-3 ${
+              onClick={() => {
+                if (selectionMode) onToggleSelect?.(f.file_id);
+                else onOpenFile(f);
+              }}
+              className={`flex cursor-pointer select-none items-center gap-2 px-3 py-3 ${
                 isSelected ? 'bg-[var(--accent-soft)]/55' : isStar ? 'bg-[var(--warn-soft)]/55' : ''
               }`}
             >
@@ -371,14 +401,11 @@ export function FileTable({
                   className="h-5 w-5 shrink-0 rounded"
                   checked={isSelected}
                   aria-label={`Pilih ${entry.name}`}
+                  onClick={(ev) => ev.stopPropagation()}
                   onChange={() => onToggleSelect?.(f.file_id)}
                 />
               )}
-              <button
-                type="button"
-                onClick={() => onOpenFile(f)}
-                className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-              >
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
                 <FileTypeIcon fileName={entry.name} variant="inline" />
                 <div className="min-w-0 flex-1">
                   <p className="m-0 flex items-center gap-1.5 truncate text-[15px] font-medium text-[var(--text)]">
@@ -391,8 +418,10 @@ export function FileTable({
                     {formatBytes(f.size_bytes)}
                   </p>
                 </div>
-              </button>
-              <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
+              </div>
+              {!selectionMode && (
+                <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
+              )}
             </li>
           );
         })}

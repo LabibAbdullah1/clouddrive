@@ -235,33 +235,49 @@ export function CreateActionMenu({
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              aria-label={
-                selectionActive
-                  ? fabOpen
-                    ? 'Tutup menu item terpilih'
-                    : `Aksi untuk ${selection?.count} item terpilih`
-                  : fabOpen
-                    ? 'Tutup menu baru'
-                    : 'Buat atau upload'
-              }
-              aria-expanded={fabOpen}
-              aria-haspopup="menu"
-              onClick={() => setFabOpen((v) => !v)}
-              className="inline-flex h-14 min-w-[56px] items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-text)] shadow-[var(--shadow-overlay)] transition-transform duration-150 active:scale-95"
-            >
-              {fabOpen ? (
-                <IconPlus size={22} className="rotate-45 transition-transform duration-200" />
-              ) : selectionActive ? (
-                <span>{selection?.count} dipilih</span>
-              ) : (
-                <>
-                  <IconPlus size={22} />
-                  <span>Baru</span>
-                </>
+            <div className="flex items-center gap-2">
+              {selectionActive && selection && (
+                <button
+                  type="button"
+                  aria-label="Batal pilih semua"
+                  disabled={selection.busy}
+                  onClick={() => {
+                    setFabOpen(false);
+                    selection.onClear();
+                  }}
+                  className="inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-overlay)] transition-transform duration-150 active:scale-95 disabled:opacity-50"
+                >
+                  <IconClose size={20} />
+                </button>
               )}
-            </button>
+              <button
+                type="button"
+                aria-label={
+                  selectionActive
+                    ? fabOpen
+                      ? 'Tutup menu item terpilih'
+                      : `Aksi untuk ${selection?.count} item terpilih`
+                    : fabOpen
+                      ? 'Tutup menu baru'
+                      : 'Buat atau upload'
+                }
+                aria-expanded={fabOpen}
+                aria-haspopup="menu"
+                onClick={() => setFabOpen((v) => !v)}
+                className="inline-flex h-14 min-w-[56px] items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-text)] shadow-[var(--shadow-overlay)] transition-transform duration-150 active:scale-95"
+              >
+                {fabOpen ? (
+                  <IconPlus size={22} className="rotate-45 transition-transform duration-200" />
+                ) : selectionActive ? (
+                  <span>{selection?.count} dipilih</span>
+                ) : (
+                  <>
+                    <IconPlus size={22} />
+                    <span>Baru</span>
+                  </>
+                )}
+              </button>
+            </div>
           )}
         </div>
       </div>

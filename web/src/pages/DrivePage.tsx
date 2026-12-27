@@ -269,6 +269,16 @@ export function DrivePage({
     });
   };
 
+  const selectSingleFile = (fileId: string) => {
+    setSelectedIds(new Set([fileId]));
+    setSelectedFolders(new Set());
+  };
+
+  const selectSingleFolder = (folderPath: string) => {
+    setSelectedFolders(new Set([folderPath]));
+    setSelectedIds(new Set());
+  };
+
   const toggleSelectFolder = (folderPath: string) => {
     setSelectedFolders((prev) => {
       const next = new Set(prev);
@@ -977,6 +987,8 @@ export function DrivePage({
           selectedFolders={selectedFolders}
           onToggleSelect={toggleSelect}
           onToggleSelectFolder={toggleSelectFolder}
+          onSelectSingleFile={selectSingleFile}
+          onSelectSingleFolder={selectSingleFolder}
           onToggleSelectAll={toggleSelectAll}
           onOpenFolder={changeCwd}
           onOpenFile={setViewing}
@@ -1044,6 +1056,8 @@ export function DrivePage({
           loadDocxPreview={(f) => fetchDocxPreview(f.file_id)}
           onToggleSelect={toggleSelect}
           onToggleSelectFolder={toggleSelectFolder}
+          onSelectSingleFile={selectSingleFile}
+          onSelectSingleFolder={selectSingleFolder}
           onOpenFolder={changeCwd}
           onOpenFile={setViewing}
           onDownload={(f) => void handleDownload(f)}

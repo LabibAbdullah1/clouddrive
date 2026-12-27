@@ -262,6 +262,8 @@ export function FileGrid({
   loadDocxPreview,
   onToggleSelect,
   onToggleSelectFolder,
+  onSelectSingleFile,
+  onSelectSingleFolder,
   onOpenFolder,
   onOpenFile,
   onDownload,
@@ -292,6 +294,8 @@ export function FileGrid({
   loadDocxPreview?: (file: FileItem) => Promise<string>;
   onToggleSelect?: (fileId: string) => void;
   onToggleSelectFolder?: (folderPath: string) => void;
+  onSelectSingleFile?: (fileId: string) => void;
+  onSelectSingleFolder?: (folderPath: string) => void;
   onOpenFolder: (path: string) => void;
   onOpenFile: (file: FileItem) => void;
   onDownload: (file: FileItem) => void;
@@ -311,6 +315,8 @@ export function FileGrid({
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const showCheckboxes = Boolean(selectedIds && onToggleSelect);
+  const selectionMode = showCheckboxes && ((selectedIds?.size ?? 0) + (selectedFolders?.size ?? 0) > 0);
+  const isDesktopPointer = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches;
 
   const folderMenu = (path: string): ActionMenuItem[] => {
     const items: ActionMenuItem[] = [
@@ -412,7 +418,25 @@ export function FileGrid({
                       // Ignore malformed drag payload.
                     }
                   }}
-                  className={`surface-card flex flex-col gap-2 p-2.5 transition-colors sm:min-h-[52px] sm:flex-row sm:items-center sm:gap-2 sm:py-2 sm:pl-3 sm:pr-1.5 ${
+                  onClick={(ev) => {
+                    if (!showCheckboxes) {
+                      onOpenFolder(entry.path);
+                      return;
+                    }
+                    if (ev.ctrlKey || ev.metaKey) {
+                      onToggleSelectFolder?.(entry.path);
+                    } else if (isDesktopPointer() && onSelectSingleFolder) {
+                      onSelectSingleFolder(entry.path);
+                    } else if (selectionMode) {
+                      onToggleSelectFolder?.(entry.path);
+                    } else {
+                      onOpenFolder(entry.path);
+                    }
+                  }}
+                  onDoubleClick={() => {
+                    if (isDesktopPointer()) onOpenFolder(entry.path);
+                  }}
+                  className={`surface-card flex cursor-pointer select-none flex-col gap-2 p-2.5 transition-colors sm:min-h-[52px] sm:flex-row sm:items-center sm:gap-2 sm:py-2 sm:pl-3 sm:pr-1.5 ${
                     dropTarget === entry.path
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
                       : isFolderSelected
@@ -428,14 +452,11 @@ export function FileGrid({
                         className="h-4 w-4 shrink-0 rounded"
                         checked={isFolderSelected}
                         aria-label={`Pilih folder ${entry.name}`}
+                        onClick={(ev) => ev.stopPropagation()}
                         onChange={() => onToggleSelectFolder(entry.path)}
                       />
                     )}
-                    <button
-                      type="button"
-                      onClick={() => onOpenFolder(entry.path)}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                    >
+                    <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
                       <IconFolder
                         size={19}
                         className="shrink-0 text-[var(--accent)]"
@@ -445,19 +466,19 @@ export function FileGrid({
                       <span className="truncate text-[13px] font-semibold text-[var(--text)] sm:text-sm">
                         {entry.name}
                       </span>
-                    </button>
-                    <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
+                    </div>
+                    {!selectionMode && (
+                      <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
+                    )}
                   </div>
 
                   {/* Mobile large centered folder icon (Google Drive mobile grid style) */}
-                  <button
-                    type="button"
-                    onClick={() => onOpenFolder(entry.path)}
-                    aria-label={`Buka folder ${entry.name}`}
+                  <div
+                    aria-hidden="true"
                     className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)]/45 text-[var(--accent)] sm:hidden"
                   >
                     <IconFolder size={52} fill="currentColor" fillOpacity={0.28} />
-                  </button>
+                  </div>
                 </div>
               );
             })}
@@ -487,7 +508,25 @@ export function FileGrid({
                     ev.dataTransfer.setData(DRAG_ITEM_MIME, JSON.stringify(payload));
                     ev.dataTransfer.effectAllowed = 'move';
                   }}
-                  className={`surface-card flex flex-col gap-2 p-2.5 transition-colors sm:p-3 ${
+                  onClick={(ev) => {
+                    if (!showCheckboxes) {
+                      onOpenFile(f);
+                      return;
+                    }
+                    if (ev.ctrlKey || ev.metaKey) {
+                      onToggleSelect?.(f.file_id);
+                    } else if (isDesktopPointer() && onSelectSingleFile) {
+                      onSelectSingleFile(f.file_id);
+                    } else if (selectionMode) {
+                      onToggleSelect?.(f.file_id);
+                    } else {
+                      onOpenFile(f);
+                    }
+                  }}
+                  onDoubleClick={() => {
+                    if (isDesktopPointer()) onOpenFile(f);
+                  }}
+                  className={`surface-card flex cursor-pointer select-none flex-col gap-2 p-2.5 transition-colors sm:p-3 ${
                     isSelected
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
                       : isStar
@@ -503,17 +542,16 @@ export function FileGrid({
                           className="h-4 w-4 rounded"
                           checked={isSelected}
                           aria-label={`Pilih ${entry.name}`}
+                          onClick={(ev) => ev.stopPropagation()}
                           onChange={() => onToggleSelect?.(f.file_id)}
                         />
                       )}
                     </div>
-                    <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
+                    {!selectionMode && (
+                      <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenFile(f)}
-                    className="flex min-w-0 flex-1 flex-col items-start gap-2 text-left"
-                  >
+                  <div className="flex min-w-0 flex-1 flex-col items-start gap-2 text-left">
                     {isImage && loadThumbUrl ? (
                       <ImageThumbnail file={f} loadThumbUrl={loadThumbUrl} />
                     ) : isVideo && loadVideoThumbUrl ? (
@@ -538,7 +576,7 @@ export function FileGrid({
                         )}
                       </span>
                     </div>
-                  </button>
+                  </div>
                 </div>
               );
             })}
