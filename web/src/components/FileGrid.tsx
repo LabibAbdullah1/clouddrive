@@ -317,10 +317,22 @@ export function FileGrid({
   onDropMove?: (payload: DragMovePayload, destFolder: string) => void;
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : true,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 640px)');
+    const onChange = (ev: MediaQueryListEvent) => setIsDesktop(ev.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const longPress = useLongPressController();
   const showCheckboxes = Boolean(selectedIds && onToggleSelect);
   const selectionMode = showCheckboxes && ((selectedIds?.size ?? 0) + (selectedFolders?.size ?? 0) > 0);
-  const isDesktopPointer = () => typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches;
+  const renderCheckbox = showCheckboxes && (isDesktop || selectionMode);
+  const isDesktopPointer = () => isDesktop;
 
   const folderMenu = (path: string): ActionMenuItem[] => {
     const items: ActionMenuItem[] = [
@@ -397,7 +409,7 @@ export function FileGrid({
               return (
                 <div
                   key={`g-dir:${entry.path}`}
-                  draggable={Boolean(canEdit && onDropMove)}
+                  draggable={isDesktop && Boolean(canEdit && onDropMove)}
                   onDragStart={(ev) => {
                     if (!onDropMove) return;
                     const payload: DragMovePayload = { kind: 'folder', path: entry.path };
@@ -462,11 +474,11 @@ export function FileGrid({
                 >
                   {/* Mobile header / Desktop inline row */}
                   <div className="flex min-w-0 flex-1 items-center gap-2">
-                    {showCheckboxes && onToggleSelectFolder && (
+                    {renderCheckbox && onToggleSelectFolder && (
                       <input
                         type="checkbox"
-                        className={`h-4 w-4 shrink-0 rounded accent-[var(--accent)] ${
-                          selectionMode ? 'order-last ml-auto block h-5 w-5 sm:order-first sm:ml-0 sm:h-4 sm:w-4' : 'hidden sm:block'
+                        className={`shrink-0 rounded accent-[var(--accent)] ${
+                          isDesktop ? 'h-4 w-4' : 'order-last ml-auto h-5 w-5'
                         }`}
                         checked={isFolderSelected}
                         aria-label={`Pilih folder ${entry.name}`}
@@ -521,7 +533,7 @@ export function FileGrid({
               return (
                 <div
                   key={`g-file:${f.file_id}`}
-                  draggable={Boolean(canEdit && onDropMove)}
+                  draggable={isDesktop && Boolean(canEdit && onDropMove)}
                   onDragStart={(ev) => {
                     if (!onDropMove) return;
                     const payload: DragMovePayload = { kind: 'file', id: f.file_id, path: f.rel_path, version: f.version };
@@ -559,12 +571,12 @@ export function FileGrid({
                   }`}
                 >
                   <div className="flex min-h-[28px] items-center justify-between gap-1">
-                    <div className={`flex items-center gap-2 ${selectionMode ? 'ml-auto sm:ml-0' : ''}`}>
-                      {showCheckboxes && (
+                    <div className={`flex items-center gap-2 ${selectionMode && !isDesktop ? 'ml-auto' : ''}`}>
+                      {renderCheckbox && (
                         <input
                           type="checkbox"
                           className={`rounded accent-[var(--accent)] ${
-                            selectionMode ? 'block h-5 w-5 sm:h-4 sm:w-4' : 'hidden h-4 w-4 sm:block'
+                            isDesktop ? 'h-4 w-4' : 'h-5 w-5'
                           }`}
                           checked={isSelected}
                           aria-label={`Pilih ${entry.name}`}

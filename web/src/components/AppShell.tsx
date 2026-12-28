@@ -63,9 +63,24 @@ export function AppShell({
   const navItems = BASE_NAV_ITEMS.filter((it) => !it.adminOnly || isSuperAdmin);
   const quotaLabel = isSuperAdmin && (!me || me.quota_bytes === 0) ? 'Penyimpanan server' : 'Kuota CloudDrive';
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerMounted, setDrawerMounted] = useState(false);
+  const [drawerVisible, setDrawerVisible] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   useBodyScrollLock(drawerOpen);
+
+  useEffect(() => {
+    if (drawerOpen) {
+      setDrawerMounted(true);
+      const raf = window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => setDrawerVisible(true));
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+    setDrawerVisible(false);
+    const timer = window.setTimeout(() => setDrawerMounted(false), 220);
+    return () => window.clearTimeout(timer);
+  }, [drawerOpen]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -88,7 +103,7 @@ export function AppShell({
     <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--text)] lg:flex-row">
       {/* Desktop sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-20 hidden h-dvh shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-[var(--border)] bg-[var(--surface)] transition-[width] duration-150 lg:flex ${
+        className={`fixed inset-y-0 left-0 z-20 hidden h-dvh shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-[var(--border)] bg-[var(--surface)] transition-[width] duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] lg:flex ${
           collapsed ? 'w-[72px]' : 'w-[248px]'
         }`}
         aria-label="Navigasi utama"
@@ -266,7 +281,7 @@ export function AppShell({
       </header>
 
       {/* Mobile slide-out drawer */}
-      {drawerOpen && (
+      {drawerMounted && (
         <div
           className="fixed inset-0 z-50 flex lg:hidden"
           role="dialog"
@@ -275,14 +290,20 @@ export function AppShell({
           aria-label="Menu navigasi"
         >
           <div
-            className="overlay-backdrop fixed inset-0 touch-none overscroll-contain"
+            className={`overlay-backdrop fixed inset-0 touch-none overscroll-contain transition-opacity duration-200 ease-out ${
+              drawerVisible ? 'opacity-100' : 'opacity-0'
+            }`}
             aria-hidden="true"
             onClick={() => {
               setDrawerOpen(false);
               menuBtnRef.current?.focus();
             }}
           />
-          <div className="safe-pb relative z-10 flex h-full w-[min(300px,84vw)] flex-col overflow-hidden overscroll-contain border-r border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)]">
+          <div
+            className={`safe-pb relative z-10 flex h-full w-[min(300px,84vw)] flex-col overflow-hidden overscroll-contain border-r border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)] transition-transform duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
+              drawerVisible ? 'translate-x-0' : '-translate-x-full'
+            }`}
+          >
             <div className="flex h-14 items-center justify-between border-b border-[var(--border)] px-4">
               <div className="flex items-center gap-2">
                 <span className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-text)]">
@@ -375,7 +396,7 @@ export function AppShell({
       )}
 
       <main
-        className={`min-w-0 flex-1 px-3 pt-[72px] pb-28 transition-[margin] duration-150 sm:px-5 sm:pt-[76px] lg:px-7 lg:py-6 ${
+        className={`min-w-0 flex-1 px-3 pt-[72px] pb-28 transition-[margin] duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] sm:px-5 sm:pt-[76px] lg:px-7 lg:py-6 ${
           collapsed ? 'lg:ml-[72px]' : 'lg:ml-[248px]'
         }`}
       >

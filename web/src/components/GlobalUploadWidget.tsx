@@ -60,7 +60,7 @@ export function GlobalUploadWidget({
     <aside
       aria-label="Antrean upload"
       aria-live="polite"
-      className="fixed inset-x-3 bottom-[calc(72px+env(safe-area-inset-bottom))] z-40 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)] lg:inset-x-auto lg:right-5 lg:bottom-5 lg:w-[360px]"
+      className="fixed inset-x-3 bottom-[calc(var(--bottom-nav-h)+16px)] z-40 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)] lg:inset-x-auto lg:right-5 lg:bottom-5 lg:w-[360px]"
     >
       {/* Header bar */}
       <div className="flex items-center justify-between gap-2 bg-[var(--surface-subtle)] px-3.5 py-2.5">

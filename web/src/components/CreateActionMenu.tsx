@@ -49,7 +49,9 @@ export function CreateActionMenu({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [fabOpen, setFabOpen] = useState(false);
+  const [fabHidden, setFabHidden] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const lastScrollYRef = useRef(0);
 
   const selectionActive = Boolean(selection && selection.count > 0);
   const clipboardActive = Boolean(!selectionActive && clipboard && clipboard.total > 0);
@@ -86,6 +88,34 @@ export function CreateActionMenu({
     setFabOpen(false);
   }, [selectionActive, clipboardActive]);
 
+  // Auto-hide "+ Baru" FAB on scroll down only in normal mode.
+  // Keep visible during selectionMode ("{n} dipilih") and clipboardActive ("Tempel").
+  useEffect(() => {
+    if (fabOpen || selectionActive || clipboardActive) {
+      setFabHidden(false);
+      return;
+    }
+    lastScrollYRef.current = window.scrollY;
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        const y = window.scrollY;
+        const delta = y - lastScrollYRef.current;
+        if (y < 48 || delta < -6) {
+          setFabHidden(false);
+        } else if (y > 60 && delta > 8) {
+          setFabHidden(true);
+        }
+        lastScrollYRef.current = y;
+        ticking = false;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [fabOpen, selectionActive, clipboardActive]);
+
   const createActions = [
     { key: 'upload-file', label: 'Upload', icon: IconUpload, group: 'upload', danger: false, run: onUploadFile },
     { key: 'new-folder', label: 'Folder baru', icon: IconFolder, group: 'create', danger: false, run: onNewFolder },
@@ -117,8 +147,8 @@ export function CreateActionMenu({
     : [];
 
   const fabBottom = hasBottomNav
-    ? 'bottom-[calc(72px+env(safe-area-inset-bottom))]'
-    : 'bottom-[calc(20px+env(safe-area-inset-bottom))]';
+    ? 'bottom-[calc(var(--bottom-nav-h)+16px)]'
+    : 'bottom-[calc(16px+env(safe-area-inset-bottom))]';
 
   const activeFabActions = selectionActive ? selectionActions : createActions;
 
@@ -140,7 +170,7 @@ export function CreateActionMenu({
           <div
             role="menu"
             aria-label="Buat atau upload item"
-            className="absolute right-0 top-full z-40 mt-1.5 min-w-[192px] rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-[var(--shadow-overlay)]"
+            className="menu-pop absolute right-0 top-full z-40 mt-1.5 min-w-[192px] origin-top-right rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-[var(--shadow-overlay)]"
           >
             {createActions.map((act, idx) => {
               const Icon = act.icon;
@@ -172,12 +202,18 @@ export function CreateActionMenu({
       <div className="sm:hidden">
         {fabOpen && !clipboardActive && (
           <div
-            className="overlay-backdrop fixed inset-0 z-30"
+            className="backdrop-fade overlay-backdrop fixed inset-0 z-30"
             aria-hidden="true"
             onClick={() => setFabOpen(false)}
           />
         )}
-        <div className={`fixed right-4 ${fabBottom} z-40 flex flex-col items-end gap-2.5`}>
+        <div
+          className={`fixed right-4 ${fabBottom} z-40 flex flex-col items-end gap-2.5 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
+            fabHidden && !fabOpen && !selectionActive && !clipboardActive
+              ? 'pointer-events-none translate-y-24 opacity-0'
+              : 'translate-y-0 opacity-100'
+          }`}
+        >
           {fabOpen && !clipboardActive && (
             <div
               role="menu"

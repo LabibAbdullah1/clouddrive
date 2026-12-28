@@ -12,7 +12,7 @@ import {
   IconTrash,
 } from '../lib/icons';
 import type { DirEntry, FileItem } from '../lib/types';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 import { FileTypeIcon, FolderTypeIcon } from './FileTypeIcon';
 import { useLongPressController } from '../lib/useLongPress';
@@ -88,6 +88,17 @@ export function FileTable({
   onDropMove?: (payload: DragMovePayload, destFolder: string) => void;
 }) {
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : true,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 640px)');
+    const onChange = (ev: MediaQueryListEvent) => setIsDesktop(ev.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const longPress = useLongPressController();
   const selectableFiles = entries.filter((e): e is Extract<DirEntry, { kind: 'file' }> => e.kind === 'file');
   const selectableFolderEntries = entries.filter((e): e is Extract<DirEntry, { kind: 'folder' }> => e.kind === 'folder');
@@ -195,7 +206,7 @@ export function FileTable({
                 return (
                   <tr
                     key={`dir:${entry.path}`}
-                    draggable={Boolean(canEdit && onDropMove)}
+                    draggable={isDesktop && Boolean(canEdit && onDropMove)}
                     onDragStart={(ev) => {
                       if (!onDropMove) return;
                       const payload: DragMovePayload = { kind: 'folder', path: entry.path };
@@ -283,7 +294,7 @@ export function FileTable({
               return (
                 <tr
                   key={`file:${f.file_id}`}
-                  draggable={Boolean(canEdit && onDropMove)}
+                  draggable={isDesktop && Boolean(canEdit && onDropMove)}
                   onDragStart={(ev) => {
                     if (!onDropMove) return;
                     const payload: DragMovePayload = { kind: 'file', id: f.file_id, path: f.rel_path, version: f.version };
