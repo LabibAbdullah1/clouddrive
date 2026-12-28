@@ -208,10 +208,10 @@ export function CreateActionMenu({
           />
         )}
         <div
-          className={`fixed right-4 ${fabBottom} z-40 flex flex-col items-end gap-2.5 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
+          className={`fixed right-4 ${fabBottom} z-40 flex flex-col items-end gap-2.5 transition-[opacity,transform] duration-200 ease-out ${
             fabHidden && !fabOpen && !selectionActive && !clipboardActive
-              ? 'pointer-events-none translate-y-24 opacity-0'
-              : 'translate-y-0 opacity-100'
+              ? 'pointer-events-none scale-95 opacity-0'
+              : 'scale-100 opacity-100'
           }`}
         >
           {fabOpen && !clipboardActive && (

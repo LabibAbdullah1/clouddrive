@@ -206,3 +206,62 @@ func TestShareLinksAndListFiles(t *testing.T) {
 		t.Fatalf("expected empty trash after purge, got %d", len(trash))
 	}
 }
+
+func TestAutoRevokeShareLinksOnDelete(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	u, err := s.CreateUser(ctx, "owner", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := s.UpsertFileTx(ctx, "docs/a.txt", 10, "aaa", 0, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateShareLink(ctx, ShareLink{
+		FileID: f.File.FileID, CreatedBy: u.UserID, TokenPrefix: "t1", TokenHash: "th_file_1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateShareLink(ctx, ShareLink{
+		FolderPath: "photos", CreatedBy: u.UserID, TokenPrefix: "t2", TokenHash: "th_dir_1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateShareLink(ctx, ShareLink{
+		FolderPath: "photos/2026", CreatedBy: u.UserID, TokenPrefix: "t3", TokenHash: "th_dir_2",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateShareLink(ctx, ShareLink{
+		FolderPath: "photos-other", CreatedBy: u.UserID, TokenPrefix: "t4", TokenHash: "th_dir_3",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.SoftDeleteFileTx(ctx, f.File.FileID, 1, 30, "web"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetActiveShareByTokenHash(ctx, "th_file_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected file share revoked on delete, got %v", err)
+	}
+
+	n, err := s.RevokeShareLinksByFolderPrefix(ctx, "photos")
+	if err != nil || n != 2 {
+		t.Fatalf("RevokeShareLinksByFolderPrefix(photos) = %d err=%v, want 2", n, err)
+	}
+	if _, err := s.GetActiveShareByTokenHash(ctx, "th_dir_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected folder share revoked, got %v", err)
+	}
+	if _, err := s.GetActiveShareByTokenHash(ctx, "th_dir_2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected subfolder share revoked, got %v", err)
+	}
+	if _, err := s.GetActiveShareByTokenHash(ctx, "th_dir_3"); err != nil {
+		t.Fatalf("expected sibling folder photos-other share to stay active, got %v", err)
+	}
+	list, err := s.ListShareLinks(ctx, u.UserID)
+	if err != nil || len(list) != 1 || list[0].FolderPath != "photos-other" {
+		t.Fatalf("ListShareLinks remaining = %+v err=%v", list, err)
+	}
+}

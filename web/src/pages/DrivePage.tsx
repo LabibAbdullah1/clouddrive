@@ -263,6 +263,14 @@ export function DrivePage({
   );
   const selectedFolderList = useMemo(() => Array.from(selectedFolders), [selectedFolders]);
   const totalSelectedCount = selectedFiles.length + selectedFolderList.length;
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const toggleSelect = (fileId: string) => {
     setSelectedIds((prev) => {
@@ -549,10 +557,15 @@ export function DrivePage({
 
   return (
     <div>
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="m-0 text-xl font-semibold tracking-tight">File saya</h1>
-          <nav className="mt-1 flex flex-wrap items-center gap-1 text-sm text-[var(--text-muted)]" aria-label="Breadcrumb folder">
+      <div
+        className={`sticky top-14 z-20 -mx-3 mb-3 flex flex-col gap-0 border-b bg-[var(--bg)]/95 px-3 pt-1 pb-2.5 backdrop-blur-md transition-[border-color,box-shadow] duration-150 sm:-mx-5 sm:gap-2.5 sm:px-5 sm:pt-2 lg:top-0 lg:-mx-7 lg:px-7 ${
+          isScrolled ? 'border-[var(--border)] shadow-sm' : 'border-transparent'
+        }`}
+      >
+        <div className="flex flex-col gap-0 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          <div className={cwd ? 'mb-1.5 block sm:mb-0' : 'hidden sm:block'}>
+            <h1 className="m-0 hidden text-xl font-semibold tracking-tight sm:block">File saya</h1>
+            <nav className="mt-0 flex flex-wrap items-center gap-1 text-sm text-[var(--text-muted)] sm:mt-0.5" aria-label="Breadcrumb folder">
             {cwd && (
               <button
                 type="button"
@@ -720,7 +733,7 @@ export function DrivePage({
         </div>
       </div>
 
-      <div className="sticky top-14 z-20 -mx-3 mb-3 flex flex-col gap-2 bg-[var(--bg)]/95 px-3 py-2 backdrop-blur-sm sm:-mx-5 sm:flex-row sm:items-center sm:px-5 lg:top-0 lg:-mx-7 lg:px-7">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <CommandPalette
           query={query}
           onQueryChange={setQuery}
@@ -818,6 +831,7 @@ export function DrivePage({
             </div>
           </div>
         </div>
+      </div>
       </div>
 
       {dragActive && (

@@ -392,6 +392,7 @@ func (s *Server) handleDeleteFolder(w http.ResponseWriter, r *http.Request) {
 		_ = s.store.MoveToTrash(res.File.FileID, res.File.RelPath)
 		deleted++
 	}
+	_, _ = s.db.RevokeShareLinksByFolderPrefix(r.Context(), srcClean)
 	s.audit(r, u.UserID, u.Username, "folder.delete", srcClean)
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"clouddrive/shared/contract"
@@ -665,6 +666,19 @@ func (s *Store) SoftDeleteFileTx(ctx context.Context, fileID string, baseVersion
 		return UpsertResult{}, err
 	}
 
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM saved_shares
+		WHERE share_id IN (SELECT share_id FROM share_links WHERE file_id = ? AND revoked_at IS NULL)
+	`, f.FileID); err != nil {
+		return UpsertResult{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE share_links SET revoked_at = ?
+		WHERE file_id = ? AND revoked_at IS NULL
+	`, nowStr, f.FileID); err != nil {
+		return UpsertResult{}, err
+	}
+
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO change_log (file_id, event_type, rel_path, size_bytes, sha256_hash, version, origin_client_id, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -923,6 +937,7 @@ func (s *Store) ListShareLinks(ctx context.Context, userID string) ([]ShareLink,
 		FROM share_links sl
 		LEFT JOIN files f ON f.file_id = sl.file_id
 		WHERE sl.created_by = ? AND sl.revoked_at IS NULL
+			AND (sl.file_id IS NULL OR (f.file_id IS NOT NULL AND f.is_deleted = 0))
 		ORDER BY sl.created_at DESC
 	`, userID)
 	if err != nil {
@@ -1025,6 +1040,43 @@ func (s *Store) RevokeShareLink(ctx context.Context, shareID, userID string) err
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (s *Store) RevokeShareLinksByFolderPrefix(ctx context.Context, folderPath string) (int64, error) {
+	clean := strings.Trim(strings.TrimSpace(folderPath), `/\`)
+	if clean == "" {
+		return 0, nil
+	}
+	prefix := clean + "/%"
+	tx, err := s.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM saved_shares
+		WHERE share_id IN (
+			SELECT share_id FROM share_links
+			WHERE revoked_at IS NULL
+				AND (folder_path = ? OR folder_path LIKE ? OR share_path = ? OR share_path LIKE ?)
+		)
+	`, clean, prefix, clean, prefix); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `
+		UPDATE share_links SET revoked_at = ?
+		WHERE revoked_at IS NULL
+			AND (folder_path = ? OR folder_path LIKE ? OR share_path = ? OR share_path LIKE ?)
+	`, nowRFC3339(), clean, prefix, clean, prefix)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 func (s *Store) IncrementShareDownload(ctx context.Context, shareID string) {
