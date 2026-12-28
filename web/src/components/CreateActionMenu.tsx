@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   IconClose,
   IconCopy,
@@ -198,8 +199,10 @@ export function CreateActionMenu({
         )}
       </div>
 
-      {/* Mobile contextual hero FAB: + Baru -> {n} dipilih -> Tempel / Batal */}
-      <div className="sm:hidden">
+      {/* Mobile contextual hero FAB portaled to document.body so parent backdrop-filter/transform never traps position: fixed. */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <div className="sm:hidden">
         {fabOpen && !clipboardActive && (
           <div
             className="backdrop-fade overlay-backdrop fixed inset-0 z-30"
@@ -322,7 +325,9 @@ export function CreateActionMenu({
             </div>
           )}
         </div>
-      </div>
+      </div>,
+          document.body,
+        )}
     </>
   );
 }
