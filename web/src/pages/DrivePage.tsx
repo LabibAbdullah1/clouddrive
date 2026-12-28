@@ -431,6 +431,30 @@ export function DrivePage({
       }
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (ev.key === 'Escape' && totalSelectedCount > 0) {
+        if (ev.defaultPrevented) return;
+        if (
+          viewing ||
+          infoFile ||
+          insightsOpen ||
+          newFolderOpen ||
+          newFileOpen ||
+          paletteOpen ||
+          renaming ||
+          renamingFolder ||
+          deleting ||
+          deletingFolder ||
+          movingFiles ||
+          movingFolders.length > 0 ||
+          bulkDeleting ||
+          sharing
+        ) {
+          return;
+        }
+        ev.preventDefault();
+        clearSelection();
+        return;
+      }
       if (!(ev.ctrlKey || ev.metaKey)) return;
       const key = ev.key.toLowerCase();
       if ((key === 'x' || key === 'c') && totalSelectedCount > 0) {

@@ -460,7 +460,7 @@ export function FileGrid({
                   onDoubleClick={() => {
                     if (isDesktopPointer()) onOpenFolder(entry.path);
                   }}
-                  className={`surface-card flex cursor-pointer touch-manipulation select-none gap-2 sm:min-h-[52px] sm:flex-row sm:items-center sm:gap-2 sm:py-2 sm:pl-3 sm:pr-1.5 ${
+                  className={`surface-card relative flex cursor-pointer touch-manipulation select-none gap-2 sm:min-h-[52px] sm:flex-row sm:items-center sm:gap-2 sm:py-2 sm:pl-3 sm:pr-1.5 ${
                     isOddLastMobile
                       ? 'col-span-2 min-h-[52px] flex-row items-center py-2 pl-3 pr-1.5 sm:col-span-1'
                       : 'flex-col p-2.5'
@@ -468,18 +468,16 @@ export function FileGrid({
                     dropTarget === entry.path
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-2 ring-[var(--accent)]'
                       : isFolderSelected
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]'
+                        ? 'border-[var(--accent)]/80 bg-[var(--accent-soft)]'
                         : ''
                   }`}
                 >
                   {/* Mobile header / Desktop inline row */}
                   <div className="flex min-w-0 flex-1 items-center gap-2">
-                    {renderCheckbox && onToggleSelectFolder && (
+                    {renderCheckbox && isDesktop && onToggleSelectFolder && (
                       <input
                         type="checkbox"
-                        className={`shrink-0 rounded accent-[var(--accent)] ${
-                          isDesktop ? 'h-4 w-4' : 'order-last ml-auto h-5 w-5'
-                        }`}
+                        className="h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
                         checked={isFolderSelected}
                         aria-label={`Pilih folder ${entry.name}`}
                         onClick={(ev) => ev.stopPropagation()}
@@ -489,7 +487,9 @@ export function FileGrid({
                     <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
                       <IconFolder
                         size={19}
-                        className="shrink-0 text-[var(--accent)]"
+                        className={`shrink-0 text-[var(--accent)] ${
+                          isOddLastMobile ? '' : 'hidden sm:block'
+                        }`}
                         fill="currentColor"
                         fillOpacity={0.22}
                       />
@@ -497,10 +497,32 @@ export function FileGrid({
                         {entry.name}
                       </span>
                     </div>
-                    {!selectionMode && (
-                      <ActionMenu label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
-                    )}
+                    <div
+                      className={`-mr-0.5 shrink-0 transition-opacity duration-150 ${
+                        selectionMode ? 'pointer-events-none opacity-0' : 'opacity-100'
+                      }`}
+                    >
+                      <ActionMenu compact label={`Aksi folder ${entry.name}`} items={folderMenu(entry.path)} />
+                    </div>
                   </div>
+
+                  {/* Mobile absolute checkbox so toggling selectionMode never shifts folder height or title */}
+                  {renderCheckbox && !isDesktop && onToggleSelectFolder && (
+                    <span
+                      className={`absolute z-10 inline-flex rounded-[6px] bg-[var(--surface)]/90 p-0.5 shadow-sm ring-1 ring-black/10 backdrop-blur-[2px] ${
+                        isOddLastMobile ? 'right-2 top-1/2 -translate-y-1/2' : 'right-2 top-2'
+                      }`}
+                      onClick={(ev) => ev.stopPropagation()}
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-5 w-5 rounded accent-[var(--accent)]"
+                        checked={isFolderSelected}
+                        aria-label={`Pilih folder ${entry.name}`}
+                        onChange={() => onToggleSelectFolder(entry.path)}
+                      />
+                    </span>
+                  )}
 
                   {/* Mobile large centered folder icon (hidden when odd last folder spans full width) */}
                   {!isOddLastMobile && (
@@ -508,7 +530,7 @@ export function FileGrid({
                       aria-hidden="true"
                       className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-soft)]/45 text-[var(--accent)] sm:hidden"
                     >
-                      <IconFolder size={52} fill="currentColor" fillOpacity={0.28} />
+                      <IconFolder size={68} fill="currentColor" fillOpacity={0.34} />
                     </div>
                   )}
                 </div>
@@ -562,57 +584,67 @@ export function FileGrid({
                   onDoubleClick={() => {
                     if (isDesktopPointer()) onOpenFile(f);
                   }}
-                  className={`surface-card flex cursor-pointer touch-manipulation select-none flex-col gap-2 p-2.5 sm:p-3 ${
+                  className={`surface-card relative flex cursor-pointer touch-manipulation select-none flex-col gap-2 p-2.5 sm:p-3 ${
                     isSelected
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]'
+                      ? 'border-[var(--accent)]/80 bg-[var(--accent-soft)]'
                       : isStar
                         ? 'border-[var(--warn)]/50 bg-[var(--warn-soft)]/45'
                         : ''
                   }`}
                 >
-                  <div className="flex min-h-[28px] items-center justify-between gap-1">
-                    <div className={`flex items-center gap-2 ${selectionMode && !isDesktop ? 'ml-auto' : ''}`}>
+                  <div className="flex min-w-0 flex-1 flex-col items-start gap-2 text-left">
+                    <div className="relative w-full">
+                      {isImage && loadThumbUrl ? (
+                        <ImageThumbnail file={f} loadThumbUrl={loadThumbUrl} />
+                      ) : isVideo && loadVideoThumbUrl ? (
+                        <VideoThumbnail file={f} loadVideoThumbUrl={loadVideoThumbUrl} />
+                      ) : isTextPreview && loadTextPreview ? (
+                        <TextThumbnail file={f} loader={loadTextPreview} />
+                      ) : isDocxPreview && loadDocxPreview ? (
+                        <TextThumbnail file={f} loader={loadDocxPreview} />
+                      ) : (
+                        <div className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)]">
+                          <FileTypeIcon fileName={entry.name} variant="tile" />
+                        </div>
+                      )}
                       {renderCheckbox && (
-                        <input
-                          type="checkbox"
-                          className={`rounded accent-[var(--accent)] ${
-                            isDesktop ? 'h-4 w-4' : 'h-5 w-5'
+                        <span
+                          className={`absolute top-1.5 z-10 inline-flex rounded-[6px] bg-[var(--surface)]/90 p-0.5 shadow-sm ring-1 ring-black/10 backdrop-blur-[2px] ${
+                            isDesktop ? 'left-1.5' : 'right-1.5'
                           }`}
-                          checked={isSelected}
-                          aria-label={`Pilih ${entry.name}`}
                           onClick={(ev) => ev.stopPropagation()}
-                          onChange={() => onToggleSelect?.(f.file_id)}
-                        />
+                        >
+                          <input
+                            type="checkbox"
+                            className={`rounded accent-[var(--accent)] ${
+                              isDesktop ? 'h-4 w-4' : 'h-5 w-5'
+                            }`}
+                            checked={isSelected}
+                            aria-label={`Pilih ${entry.name}`}
+                            onChange={() => onToggleSelect?.(f.file_id)}
+                          />
+                        </span>
                       )}
                     </div>
-                    {!selectionMode && (
-                      <ActionMenu label={`Aksi ${entry.name}`} items={fileMenu(f)} />
-                    )}
-                  </div>
-                  <div className="flex min-w-0 flex-1 flex-col items-start gap-2 text-left">
-                    {isImage && loadThumbUrl ? (
-                      <ImageThumbnail file={f} loadThumbUrl={loadThumbUrl} />
-                    ) : isVideo && loadVideoThumbUrl ? (
-                      <VideoThumbnail file={f} loadVideoThumbUrl={loadVideoThumbUrl} />
-                    ) : isTextPreview && loadTextPreview ? (
-                      <TextThumbnail file={f} loader={loadTextPreview} />
-                    ) : isDocxPreview && loadDocxPreview ? (
-                      <TextThumbnail file={f} loader={loadDocxPreview} />
-                    ) : (
-                      <div className="flex aspect-[16/10] w-full items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)]">
-                        <FileTypeIcon fileName={entry.name} variant="tile" />
+                    <div className="flex min-h-[38px] w-full items-start justify-between gap-1">
+                      <div className="min-w-0 flex-1">
+                        <span className="line-clamp-2 block w-full break-words text-[13px] font-medium leading-snug text-[var(--text)] sm:text-sm">
+                          {entry.name}
+                        </span>
+                        <span className="mt-0.5 flex items-center gap-1 tabular-nums text-[11px] text-[var(--text-muted)] sm:text-xs">
+                          <span>{formatBytes(f.size_bytes)}</span>
+                          {starredIds?.has(f.file_id) && (
+                            <IconStar size={12} filled className="shrink-0 text-[var(--warn)]" />
+                          )}
+                        </span>
                       </div>
-                    )}
-                    <div className="min-w-0 w-full">
-                      <span className="line-clamp-2 block w-full break-words text-[13px] font-medium text-[var(--text)] sm:text-sm">
-                        {entry.name}
-                      </span>
-                      <span className="flex items-center gap-1 tabular-nums text-[11px] text-[var(--text-muted)] sm:text-xs">
-                        <span>{formatBytes(f.size_bytes)}</span>
-                        {starredIds?.has(f.file_id) && (
-                          <IconStar size={12} filled className="shrink-0 text-[var(--warn)]" />
-                        )}
-                      </span>
+                      <div
+                        className={`-mr-1 shrink-0 transition-opacity duration-150 ${
+                          selectionMode ? 'pointer-events-none opacity-0' : 'opacity-100'
+                        }`}
+                      >
+                        <ActionMenu compact label={`Aksi ${entry.name}`} items={fileMenu(f)} />
+                      </div>
                     </div>
                   </div>
                 </div>

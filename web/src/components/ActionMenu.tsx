@@ -13,9 +13,11 @@ export interface ActionMenuItem {
 export function ActionMenu({
   label,
   items,
+  compact = false,
 }: {
   label: string;
   items: ActionMenuItem[];
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [sheetMounted, setSheetMounted] = useState(false);
@@ -82,7 +84,11 @@ export function ActionMenu({
       <button
         ref={btnRef}
         type="button"
-        className="btn btn-ghost min-h-[44px] min-w-[44px] px-1.5 sm:min-h-[34px] sm:min-w-[34px]"
+        className={`btn btn-ghost ${
+          compact
+            ? 'min-h-[34px] min-w-[30px] px-0.5 sm:min-h-[32px] sm:min-w-[32px]'
+            : 'min-h-[44px] min-w-[44px] px-1.5 sm:min-h-[34px] sm:min-w-[34px]'
+        }`}
         onClick={(ev) => {
           ev.stopPropagation();
           setOpen((v) => !v);

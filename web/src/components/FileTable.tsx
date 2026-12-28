@@ -249,7 +249,7 @@ export function FileTable({
                       dropTarget === entry.path
                         ? 'bg-[var(--accent-soft)] ring-2 ring-inset ring-[var(--accent)]'
                         : isFolderSelected
-                          ? 'bg-[var(--accent-soft)] ring-2 ring-inset ring-[var(--accent)]'
+                          ? 'bg-[var(--accent-soft)] shadow-[inset_2px_0_0_0_var(--accent)]'
                           : 'hover:bg-[var(--surface-subtle)]'
                     }`}
                   >
@@ -313,7 +313,7 @@ export function FileTable({
                   onDoubleClick={() => onOpenFile(f)}
                   className={`cursor-pointer select-none transition-colors ${
                     isSelected
-                      ? 'bg-[var(--accent-soft)] ring-2 ring-inset ring-[var(--accent)]'
+                      ? 'bg-[var(--accent-soft)] shadow-[inset_2px_0_0_0_var(--accent)]'
                       : isStar
                         ? 'bg-[var(--warn-soft)]/55 hover:bg-[var(--warn-soft)]'
                         : 'hover:bg-[var(--surface-subtle)]'

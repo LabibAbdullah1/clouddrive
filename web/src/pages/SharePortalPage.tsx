@@ -289,6 +289,43 @@ export function SharePortalPage({
     setSelectedFolders(new Set());
   };
 
+  useEffect(() => {
+    if (totalSelectedCount === 0) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+      const tag = (ev.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (
+        viewing ||
+        newFolderOpen ||
+        newFileOpen ||
+        renaming ||
+        deleting ||
+        renamingFolder ||
+        deletingFolder ||
+        bulkDeleting ||
+        loginOpen
+      ) {
+        return;
+      }
+      ev.preventDefault();
+      clearSelection();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    totalSelectedCount,
+    viewing,
+    newFolderOpen,
+    newFileOpen,
+    renaming,
+    deleting,
+    renamingFolder,
+    deletingFolder,
+    bulkDeleting,
+    loginOpen,
+  ]);
+
   const toggleSelect = (fileId: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
