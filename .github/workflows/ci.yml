@@ -53,15 +53,6 @@ jobs:
           name: clouddrive-server-linux
           path: dist/
 
-      - name: Publish GitHub Release (on v* tag)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/clouddrive-server-linux-amd64
-            dist/SHA256SUMS.txt
-          generate_release_notes: true
-
   windows-installer:
     runs-on: windows-latest
     steps:
@@ -85,15 +76,40 @@ jobs:
       - name: Build Inno Setup installer
         shell: pwsh
         run: |
-          iscc scripts\installer.iss
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $fallback = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $fallback) {
+              $isccPath = $fallback
+            } else {
+              choco install innosetup -y --no-progress
+              $isccPath = $fallback
+            }
+          } else {
+            $isccPath = $iscc.Source
+          }
+          & $isccPath scripts\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
         with:
           name: clouddrive-windows-installer
           path: dist/CloudDrive-Setup.exe
 
-      - name: Attach installer to GitHub Release (on v* tag)
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test-and-build, windows-installer]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish GitHub Release (on v* tag)
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/CloudDrive-Setup.exe
+          files: |
+            artifacts/clouddrive-server-linux/clouddrive-server-linux-amd64
+            artifacts/clouddrive-server-linux/SHA256SUMS.txt
+            artifacts/clouddrive-windows-installer/CloudDrive-Setup.exe
+          generate_release_notes: true

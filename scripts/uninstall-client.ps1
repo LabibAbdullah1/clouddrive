@@ -17,5 +17,19 @@ Remove-Item -Path (Join-Path $env:APPDATA "CloudDrive") -Recurse -Force
 Remove-Item -Path (Join-Path $env:USERPROFILE "CloudDrive\.syncignore") -Force
 Remove-Item -Path (Join-Path $env:USERPROFILE "CloudDrive\.clouddrive-state.db*") -Force
 
+# Remove per-user Explorer DriveIcons pointing to CloudDrive
+$DriveIconsRoot = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons"
+if (Test-Path $DriveIconsRoot) {
+    Get-ChildItem -Path $DriveIconsRoot | ForEach-Object {
+        $iconKey = Join-Path $_.PSPath "DefaultIcon"
+        if (Test-Path $iconKey) {
+            $val = (Get-ItemProperty -Path $iconKey).'(default)'
+            if ($val -match "clouddrive\.ico") {
+                Remove-Item -Path $_.PSPath -Recurse -Force
+            }
+        }
+    }
+}
+
 Write-Host "CloudDrive berhasil dibersihkan total dari PC lokal (tray, config, cache, token DPAPI)."
 Write-Host "Data di server tetap 100% aman dan tidak disentuh."

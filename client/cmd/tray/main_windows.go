@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -153,6 +154,7 @@ type trayApp struct {
 	statusMu   sync.Mutex
 	statusText string
 	paused     bool
+	recentSync []string
 
 	syncNowCh chan struct{}
 	mounter   *mount.Manager
@@ -245,6 +247,13 @@ func (a *trayApp) mountVirtualDrive() {
 		return
 	}
 	cacheDir := filepath.Join(filepath.Dir(a.configPath), "vfs-cache")
+	iconPath := ""
+	if exe, err := os.Executable(); err == nil {
+		cand := filepath.Join(filepath.Dir(exe), "clouddrive.ico")
+		if _, statErr := os.Stat(cand); statErr == nil {
+			iconPath = cand
+		}
+	}
 	drive, err := a.mounter.Mount(a.ctx, mount.Options{
 		ServerURL:    a.cfg.ServerURL,
 		Username:     a.cfg.Mount.Username,
@@ -254,6 +263,7 @@ func (a *trayApp) mountVirtualDrive() {
 		CacheMaxSize: a.cfg.Mount.CacheMaxSize,
 		CacheMaxAge:  a.cfg.Mount.CacheMaxAge,
 		VolName:      "CloudDrive",
+		IconPath:     iconPath,
 	})
 	if err != nil {
 		slog.Error("virtual drive mount failed", "err", err)
@@ -412,8 +422,34 @@ func (a *trayApp) runSyncLoop(ctx context.Context) {
 				a.statusMu.Unlock()
 				if rep.Pulled+rep.Uploaded+rep.Renamed+rep.Deleted+rep.Conflicts > 0 {
 					slog.Info("sync cycle", "pulled", rep.Pulled, "uploaded", rep.Uploaded, "renamed", rep.Renamed, "deleted", rep.Deleted, "conflicts", rep.Conflicts)
+					stamp := time.Now().Format("15:04")
+					var parts []string
+					if rep.Uploaded > 0 {
+						parts = append(parts, fmt.Sprintf("↑ %d tersimpan", rep.Uploaded))
+					}
+					if rep.Pulled > 0 {
+						parts = append(parts, fmt.Sprintf("↓ %d diunduh", rep.Pulled))
+					}
+					if rep.Renamed > 0 {
+						parts = append(parts, fmt.Sprintf("⇄ %d diubah nama", rep.Renamed))
+					}
+					if rep.Deleted > 0 {
+						parts = append(parts, fmt.Sprintf("× %d dihapus", rep.Deleted))
+					}
+					if rep.Conflicts > 0 {
+						parts = append(parts, fmt.Sprintf("! %d konflik", rep.Conflicts))
+					}
+					if len(parts) > 0 {
+						entry := strings.Join(parts, ", ") + " · " + stamp
+						a.statusMu.Lock()
+						a.recentSync = append([]string{entry}, a.recentSync...)
+						if len(a.recentSync) > 5 {
+							a.recentSync = a.recentSync[:5]
+						}
+						a.statusMu.Unlock()
+					}
 				}
-				a.setStatus("Idle")
+				a.setStatus("Tersinkron")
 			}
 		}
 
@@ -525,6 +561,12 @@ func (a *trayApp) showMenu() {
 
 	activeDrive := a.mounter.ActiveDrive()
 	appendMenu(mfString|mfGrayed, 0, "Status: "+status)
+	a.statusMu.Lock()
+	recent := append([]string(nil), a.recentSync...)
+	a.statusMu.Unlock()
+	for _, r := range recent {
+		appendMenu(mfString|mfGrayed, 0, "  • "+r)
+	}
 	appendMenu(mfSeparator, 0, "")
 	if activeDrive != "" {
 		appendMenu(mfString, idOpenDrive, "Open Virtual Drive ("+activeDrive+`\)`)

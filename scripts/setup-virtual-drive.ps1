@@ -1,6 +1,6 @@
 param(
-    [string]$ServerUrl = "https://drive.example.com",
-    [string]$Username = "admin",
+    [string]$ServerUrl = "",
+    [string]$Username = "",
     [string]$DriveLetter = "E:",
     [string]$CacheMaxSize = "1G",
     [string]$CacheMaxAge = "10m",
@@ -8,6 +8,16 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($ServerUrl)) {
+    $ServerUrl = (Read-Host "Masukkan Server URL CloudDrive (contoh: https://drive.domainanda.com)").Trim()
+}
+if ([string]::IsNullOrWhiteSpace($Username)) {
+    $Username = (Read-Host "Masukkan Username akun CloudDrive Anda").Trim()
+}
+if ([string]::IsNullOrWhiteSpace($ServerUrl) -or [string]::IsNullOrWhiteSpace($Username)) {
+    throw "ServerUrl dan Username wajib diisi."
+}
 
 # 1. Install WinFsp & rclone via winget jika belum tersedia
 if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {

@@ -23,6 +23,7 @@ type Options struct {
 	CacheMaxSize string
 	CacheMaxAge  string
 	VolName      string
+	IconPath     string
 }
 
 type Manager struct {
@@ -181,6 +182,9 @@ func (m *Manager) Mount(ctx context.Context, opts Options) (string, error) {
 		default:
 		}
 		if IsDriveUsed(drive) {
+			if opts.IconPath != "" {
+				_ = SetDriveIcon(drive, opts.IconPath)
+			}
 			return drive, nil
 		}
 		time.Sleep(250 * time.Millisecond)
@@ -191,12 +195,16 @@ func (m *Manager) Mount(ctx context.Context, opts Options) (string, error) {
 func (m *Manager) Unmount() {
 	m.mu.Lock()
 	cmd := m.cmd
+	drive := m.activeDrive
 	m.cmd = nil
 	m.activeDrive = ""
 	m.mu.Unlock()
 
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()
+	}
+	if drive != "" {
+		RemoveDriveIcon(drive)
 	}
 }
 
