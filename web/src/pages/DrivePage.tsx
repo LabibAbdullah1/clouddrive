@@ -582,7 +582,7 @@ export function DrivePage({
   return (
     <div>
       <div
-        className={`sticky top-14 z-20 -mx-3 mb-3 flex flex-col gap-0 border-b bg-[var(--bg)]/95 px-3 pt-1 pb-2.5 backdrop-blur-md transition-[border-color,box-shadow] duration-150 sm:-mx-5 sm:gap-2.5 sm:px-5 sm:pt-2 lg:top-0 lg:-mx-7 lg:px-7 ${
+        className={`sticky top-14 z-20 -mx-3 -mt-4 mb-3 flex flex-col gap-0 border-b bg-[var(--bg)]/95 px-3 pt-3 pb-2.5 backdrop-blur-md transition-[border-color,box-shadow] duration-150 sm:-mx-5 sm:-mt-5 sm:gap-2.5 sm:px-5 sm:pt-4 lg:top-0 lg:-mx-7 lg:-mt-6 lg:px-7 lg:pt-5 ${
           isScrolled ? 'border-[var(--border)] shadow-sm' : 'border-transparent'
         }`}
       >
