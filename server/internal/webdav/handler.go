@@ -252,18 +252,33 @@ func (s *syncedFS) sanitize(name string) (string, string, error) {
 	return "/" + clean, clean, nil
 }
 
-type filteredRootDir struct {
+type filteredDir struct {
 	xwebdav.File
+	hideUsers bool
+	isRoot    bool
 }
 
-func (fd *filteredRootDir) Readdir(count int) ([]os.FileInfo, error) {
+func isHiddenWebDAVEntry(name string) bool {
+	low := strings.ToLower(name)
+	switch low {
+	case ".syncignore", ".keep", ".share_secret", ".chunks", ".trash", ".tmp", ".versions", ".thumbs",
+		"clouddrive.db", "clouddrive.db-wal", "clouddrive.db-shm", "server.log":
+		return true
+	}
+	return strings.HasPrefix(low, ".clouddrive-state.db")
+}
+
+func (fd *filteredDir) Readdir(count int) ([]os.FileInfo, error) {
 	infos, err := fd.File.Readdir(count)
 	if err != nil && len(infos) == 0 {
 		return nil, err
 	}
 	out := make([]os.FileInfo, 0, len(infos))
 	for _, info := range infos {
-		if strings.EqualFold(info.Name(), "users") && info.IsDir() {
+		if fd.hideUsers && fd.isRoot && strings.EqualFold(info.Name(), "users") && info.IsDir() {
+			continue
+		}
+		if isHiddenWebDAVEntry(info.Name()) {
 			continue
 		}
 		out = append(out, info)
@@ -280,9 +295,12 @@ func (s *syncedFS) Mkdir(ctx context.Context, name string, perm os.FileMode) err
 }
 
 func (s *syncedFS) Stat(ctx context.Context, name string) (os.FileInfo, error) {
-	wdPath, _, err := s.sanitize(name)
+	wdPath, rel, err := s.sanitize(name)
 	if err != nil {
 		return nil, err
+	}
+	if rel != "" && isHiddenWebDAVEntry(filepath.Base(filepath.FromSlash(rel))) {
+		return nil, os.ErrNotExist
 	}
 	return s.inner.Stat(ctx, wdPath)
 }
@@ -292,16 +310,16 @@ func (s *syncedFS) OpenFile(ctx context.Context, name string, flag int, perm os.
 	if err != nil {
 		return nil, err
 	}
+	if rel != "" && isHiddenWebDAVEntry(filepath.Base(filepath.FromSlash(rel))) {
+		return nil, os.ErrNotExist
+	}
 	f, err := s.inner.OpenFile(ctx, wdPath, flag, perm)
 	if err != nil {
 		return nil, err
 	}
 	isWrite := flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND) != 0
 	if !isWrite || rel == "" {
-		if s.hideUsers && rel == "" {
-			return &filteredRootDir{File: f}, nil
-		}
-		return f, nil
+		return &filteredDir{File: f, hideUsers: s.hideUsers, isRoot: rel == ""}, nil
 	}
 	return &syncedFile{
 		File:       f,

@@ -96,9 +96,21 @@ var
   ResultCode: Integer;
 begin
   Result := '';
-  // Stop running CloudDrive processes cleanly before overwriting binaries during an update.
+  // Stop running CloudDrive tray, CLI, and CloudDrive-owned rclone mount cleanly before overwriting binaries
+  // so an update never creates a second duplicate virtual drive (e.g. E: and F:).
   Exec('taskkill.exe', '/F /IM clouddrive-tray.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM clouddrive.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('powershell.exe',
+    '-NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name=''rclone.exe''\" | Where-Object { $_.CommandLine -match ''CloudDrive'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  // During an update (existing config.json found), skip the credentials page completely.
+  if (ServerPage <> nil) and (PageID = ServerPage.ID) then
+    Result := FileExists(ExpandConstant('{localappdata}\CloudDrive\config.json'));
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -163,16 +175,16 @@ begin
               '  }' + #13#10 +
               '}' + #13#10;
       SaveStringToFile(CfgPath, Json, False);
-    end;
 
-    if Password <> '' then
-    begin
-      Exec(ExpandConstant('{app}\clouddrive.exe'),
-        'mount-login -client-id "' + ClientId + '" -password "' + Password + '"',
-        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-      Exec(ExpandConstant('{app}\clouddrive.exe'),
-        'login -server "' + ServerUrl + '" -username "' + Username + '" -password "' + Password + '" -client-id "' + ClientId + '"',
-        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      if Password <> '' then
+      begin
+        Exec(ExpandConstant('{app}\clouddrive.exe'),
+          'mount-login -client-id "' + ClientId + '" -password "' + Password + '"',
+          '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+        Exec(ExpandConstant('{app}\clouddrive.exe'),
+          'login -server "' + ServerUrl + '" -username "' + Username + '" -password "' + Password + '" -client-id "' + ClientId + '"',
+          '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      end;
     end;
   end;
 end;
