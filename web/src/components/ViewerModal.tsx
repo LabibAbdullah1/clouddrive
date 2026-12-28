@@ -6,7 +6,7 @@ import {
   type ZipEntryItem,
 } from '../lib/api';
 import { baseName, fileExtension, formatBytes, previewKind } from '../lib/format';
-import { IconChevronRight, IconDownload, IconMaximize } from '../lib/icons';
+import { IconDownload } from '../lib/icons';
 import type { FileItem } from '../lib/types';
 import { MediaLightbox } from './MediaLightbox';
 import { ConfirmModal, ModalFrame } from './Modals';
@@ -52,7 +52,7 @@ function parseCSV(raw: string): string[][] {
 function MarkdownPreview({ text }: { text: string }) {
   const blocks = useMemo(() => text.split(/\r?\n/), [text]);
   return (
-    <div className="h-[62dvh] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm leading-relaxed">
+    <div className="min-h-[60dvh] flex-1 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4 text-sm leading-relaxed sm:h-[62dvh] sm:flex-none">
       {blocks.map((line, i) => {
         if (line.startsWith('### ')) {
           return <h3 key={i} className="mt-4 mb-1 text-base font-semibold">{line.slice(4)}</h3>;
@@ -114,8 +114,6 @@ export function ViewerModal({
   const [blobUrl, setBlobUrl] = useState('');
   const [blobKind, setBlobKind] = useState<ReturnType<typeof previewKind> | null>(null);
   const activeBlobRef = useRef('');
-  const [mediaBuffering, setMediaBuffering] = useState(false);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
   const [text, setText] = useState('');
   const [initialText, setInitialText] = useState('');
@@ -259,11 +257,27 @@ export function ViewerModal({
     kind === 'docx' || kind === 'xlsx' ? ' · Preview baca saja' : ''
   }`;
   const showSaveBtn = kind === 'text' && canEdit && onSaveText;
-  const showFullscreenBtn = (kind === 'image' || kind === 'video') && Boolean(blobUrl);
   const showTabs = isMD || isCSV;
 
+  // Open images and videos directly in the fullscreen MediaLightbox (zero extra tap, zero white flash).
+  if (kind === 'image' || kind === 'video') {
+    return (
+      <MediaLightbox
+        kind={kind}
+        src={blobKind === kind ? blobUrl : ''}
+        title={title}
+        loading={loading || blobKind !== kind || !blobUrl}
+        galleryLabel={galleryLabel}
+        onPrev={onPrev}
+        onNext={onNext}
+        onDownload={() => onDownload(file)}
+        onClose={onClose}
+      />
+    );
+  }
+
   return (
-    <ModalFrame title={title} subtitle={subtitle} onClose={onClose} wide>
+    <ModalFrame title={title} subtitle={subtitle} onClose={onClose} wide mobileFullscreen>
       <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         {showTabs && (
           <div className="flex flex-nowrap gap-1 overflow-x-auto rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-1">
@@ -306,19 +320,9 @@ export function ViewerModal({
               {saving ? 'Menyimpan...' : dirty ? 'Simpan perubahan' : 'Simpan'}
             </button>
           )}
-          {showFullscreenBtn && (
-            <button
-              type="button"
-              className="btn min-h-[42px] px-3 text-xs sm:min-h-[34px]"
-              onClick={() => setLightboxOpen(true)}
-            >
-              <IconMaximize size={15} />
-              <span>Layar penuh</span>
-            </button>
-          )}
           <button
             type="button"
-            className={`btn min-h-[42px] px-3 text-xs sm:min-h-[34px] ${showSaveBtn || showFullscreenBtn ? '' : 'w-full sm:w-auto'}`}
+            className={`btn min-h-[42px] px-3 text-xs sm:min-h-[34px] ${showSaveBtn ? '' : 'w-full sm:w-auto'}`}
             onClick={() => onDownload(file)}
           >
             <IconDownload size={15} />
@@ -338,7 +342,7 @@ export function ViewerModal({
         </p>
       )}
 
-      {loading && kind !== 'image' && kind !== 'video' && (
+      {loading && (
         <div className="py-16 text-center text-sm text-[var(--text-muted)]" role="status">
           Memuat isi file...
         </div>
@@ -356,113 +360,8 @@ export function ViewerModal({
         </div>
       )}
 
-      {!error && kind === 'image' && (
-        <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            onClick={() => { if (blobUrl && blobKind === 'image') setLightboxOpen(true); }}
-            aria-label="Buka gambar layar penuh"
-            className="relative flex min-h-[260px] cursor-zoom-in items-center justify-center overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-black/95 p-2"
-          >
-            {blobUrl && blobKind === 'image' && (
-              <img
-                src={blobUrl}
-                alt={title}
-                className={`max-h-[64dvh] w-auto max-w-full object-contain transition-opacity duration-150 ${
-                  loading ? 'opacity-40' : 'opacity-100'
-                }`}
-              />
-            )}
-            {loading && (
-              <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <span className="inline-flex items-center gap-2 rounded-full bg-black/75 px-3 py-1.5 text-xs font-medium text-white">
-                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-                  Memuat...
-                </span>
-              </div>
-            )}
-          </button>
-          {(onPrev || onNext) && (
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                className="btn min-h-[44px] px-3 text-xs sm:min-h-[38px]"
-                onClick={onPrev}
-                disabled={!onPrev}
-              >
-                <IconChevronRight size={15} className="rotate-180" />
-                <span>Sebelumnya</span>
-              </button>
-              {galleryLabel && (
-                <span className="tabular-nums text-xs text-[var(--text-muted)]">{galleryLabel}</span>
-              )}
-              <button
-                type="button"
-                className="btn min-h-[44px] px-3 text-xs sm:min-h-[38px]"
-                onClick={onNext}
-                disabled={!onNext}
-              >
-                <span>Berikutnya</span>
-                <IconChevronRight size={15} />
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
       {!loading && !error && kind === 'pdf' && blobUrl && (
-        <iframe src={blobUrl} title={title} className="h-[68dvh] w-full rounded-[var(--radius-md)] border border-[var(--border)]" />
-      )}
-
-      {!error && kind === 'video' && (
-        <div className="flex flex-col gap-2">
-          <div className="relative flex min-h-[260px] items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-black">
-            {blobUrl && blobKind === 'video' && (
-              <video
-                src={blobUrl}
-                controls
-                playsInline
-                preload="metadata"
-                onWaiting={() => setMediaBuffering(true)}
-                onCanPlay={() => setMediaBuffering(false)}
-                onPlaying={() => setMediaBuffering(false)}
-                className={`max-h-[68dvh] w-full bg-black transition-opacity duration-150 ${
-                  loading ? 'opacity-40' : 'opacity-100'
-                }`}
-              />
-            )}
-            {(loading || mediaBuffering) && (
-              <div className="pointer-events-none absolute top-3 right-3 rounded-[var(--radius-sm)] bg-black/75 px-2.5 py-1 text-xs font-medium text-white">
-                {loading ? 'Memuat...' : 'Memuat buffer...'}
-              </div>
-            )}
-          </div>
-          {(onPrev || onNext) && (
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                className="btn min-h-[44px] px-3 text-xs sm:min-h-[38px]"
-                onClick={onPrev}
-                disabled={!onPrev}
-              >
-                <IconChevronRight size={15} className="rotate-180" />
-                <span>Sebelumnya</span>
-              </button>
-              {galleryLabel && (
-                <span className="tabular-nums text-xs text-[var(--text-muted)]">{galleryLabel}</span>
-              )}
-              <button
-                type="button"
-                className="btn min-h-[44px] px-3 text-xs sm:min-h-[38px]"
-                onClick={onNext}
-                disabled={!onNext}
-              >
-                <span>Berikutnya</span>
-                <IconChevronRight size={15} />
-              </button>
-            </div>
-          )}
-        </div>
+        <iframe src={blobUrl} title={title} className="min-h-[70dvh] w-full flex-1 rounded-[var(--radius-md)] border border-[var(--border)] sm:h-[68dvh] sm:flex-none" />
       )}
 
       {!loading && !error && kind === 'audio' && blobUrl && (
@@ -562,7 +461,7 @@ export function ViewerModal({
       {tab === 'preview' && !loading && !error && isMD && <MarkdownPreview text={text} />}
 
       {tab === 'preview' && !loading && !error && isCSV && (
-        <div className="h-[62dvh] overflow-auto rounded-[var(--radius-md)] border border-[var(--border)]">
+        <div className="min-h-[60dvh] flex-1 overflow-auto rounded-[var(--radius-md)] border border-[var(--border)] sm:h-[62dvh] sm:flex-none">
           <table className="w-full border-collapse text-left text-xs">
             <tbody>
               {csvRows.map((row, ri) => (
@@ -587,7 +486,7 @@ export function ViewerModal({
           }}
           spellCheck={false}
           aria-label={`Isi file ${title}`}
-          className="mono h-[62dvh] w-full resize-y rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-[13px] leading-relaxed text-[var(--text)]"
+          className="mono min-h-[60dvh] w-full flex-1 resize-y rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-[13px] leading-relaxed text-[var(--text)] sm:h-[62dvh] sm:flex-none"
         />
       )}
 
@@ -599,20 +498,6 @@ export function ViewerModal({
           busy={saving}
           onClose={() => setConfirmSaveOpen(false)}
           onConfirm={() => void handleSave()}
-        />
-      )}
-
-      {lightboxOpen && (kind === 'image' || kind === 'video') && (
-        <MediaLightbox
-          kind={kind}
-          src={blobKind === kind ? blobUrl : ''}
-          title={title}
-          loading={loading || blobKind !== kind || !blobUrl}
-          galleryLabel={galleryLabel}
-          onPrev={onPrev}
-          onNext={onNext}
-          onDownload={() => onDownload(file)}
-          onClose={() => setLightboxOpen(false)}
         />
       )}
     </ModalFrame>

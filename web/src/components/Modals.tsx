@@ -11,12 +11,14 @@ export function ModalFrame({
   subtitle,
   onClose,
   wide,
+  mobileFullscreen,
   children,
 }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
   wide?: boolean;
+  mobileFullscreen?: boolean;
   children: ReactNode;
 }) {
   useBodyScrollLock(true);
@@ -32,14 +34,20 @@ export function ModalFrame({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+      className={`fixed inset-0 z-50 flex justify-center sm:items-center sm:p-4 ${
+        mobileFullscreen ? 'items-stretch' : 'items-end'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div className="overlay-backdrop fixed inset-0 touch-none overscroll-contain" aria-hidden="true" onClick={onClose} />
       <div
-        className={`safe-pb relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)] sm:rounded-[var(--radius-lg)] ${
+        className={`safe-pb relative z-10 flex w-full flex-col overflow-hidden bg-[var(--surface)] shadow-[var(--shadow-overlay)] ${
+          mobileFullscreen
+            ? 'h-dvh max-h-dvh rounded-none border-0 sm:h-auto sm:max-h-[92dvh] sm:rounded-[var(--radius-lg)] sm:border sm:border-[var(--border)]'
+            : 'max-h-[92dvh] rounded-t-[var(--radius-lg)] border border-[var(--border)] sm:rounded-[var(--radius-lg)]'
+        } ${
           wide ? 'sm:max-w-4xl' : 'sm:max-w-md'
         }`}
       >
@@ -59,7 +67,13 @@ export function ModalFrame({
             <IconClose size={18} />
           </button>
         </div>
-        <div className="overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">{children}</div>
+        <div
+          className={`overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 ${
+            mobileFullscreen ? 'flex flex-1 flex-col' : ''
+          }`}
+        >
+          {children}
+        </div>
       </div>
     </div>
   );
