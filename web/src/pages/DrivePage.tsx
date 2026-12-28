@@ -9,6 +9,7 @@ import {
   deleteFile,
   deleteFolder,
   downloadSelectedZip,
+  extractZipFile,
   fetchAuthenticatedBlobUrl,
   fetchAuthenticatedText,
   fetchDocxPreview,
@@ -202,6 +203,7 @@ export function DrivePage({
   const [clipboard, setClipboard] = useState<ClipboardItem | null>(null);
   const [pasteBusy, setPasteBusy] = useState(false);
   const [pasteError, setPasteError] = useState('');
+  const [extractNotice, setExtractNotice] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('type-asc');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [starredIds, setStarredIds] = useState<Set<string>>(() => new Set());
@@ -521,6 +523,19 @@ export function DrivePage({
     };
   }, [cwd, onUploadFiles]);
 
+  const handleExtractZipShortcut = async (f: FileItem) => {
+    setPasteError('');
+    setExtractNotice('');
+    try {
+      const res = await extractZipFile(f.file_id);
+      setExtractNotice(`Berhasil mengekstrak ${res.extracted} file dari ${baseName(f.rel_path)}.`);
+      setTimeout(() => setExtractNotice(''), 4000);
+      await onRefresh();
+    } catch (err) {
+      setPasteError(err instanceof Error ? err.message : 'Gagal mengekstrak arsip ZIP.');
+    }
+  };
+
   const handleDownload = async (file: FileItem) => {
     const url = await fetchAuthenticatedBlobUrl(adminDownloadUrl(file.file_id, false));
     const a = document.createElement('a');
@@ -826,6 +841,11 @@ export function DrivePage({
         </div>
       )}
 
+      {extractNotice && (
+        <p className="mb-3 mt-0 rounded-[var(--radius-sm)] border border-[var(--ok)]/40 bg-[var(--ok-soft)] px-3 py-2 text-xs font-medium text-[var(--ok)]" role="status">
+          {extractNotice}
+        </p>
+      )}
       {pasteError && (
         <p className="mb-3 mt-0 text-xs font-medium text-[var(--danger)]" role="alert">
           {pasteError}
@@ -929,6 +949,7 @@ export function DrivePage({
           onOpenFile={setViewing}
           onDownload={(f) => void handleDownload(f)}
           onInfoFile={setInfoFile}
+          onExtractZip={(f) => void handleExtractZipShortcut(f)}
           onRename={(f) => {
             setModalError('');
             setRenaming(f);
@@ -1003,6 +1024,7 @@ export function DrivePage({
           onOpenFile={setViewing}
           onDownload={(f) => void handleDownload(f)}
           onInfoFile={setInfoFile}
+          onExtractZip={(f) => void handleExtractZipShortcut(f)}
           onRename={(f) => {
             setModalError('');
             setRenaming(f);

@@ -288,6 +288,8 @@ export function App() {
         setPwOpen(true);
       }}
       trashCount={trash.length}
+      shares={shares}
+      trash={trash}
       onLogout={async () => {
         await logoutAdmin();
         setAuthed(false);

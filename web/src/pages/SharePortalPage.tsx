@@ -28,11 +28,13 @@ import {
 } from '../lib/format';
 import {
   IconChevronRight,
+  IconClose,
   IconCloud,
   IconDownload,
   IconGrid,
   IconList,
   IconMoon,
+  IconSearch,
   IconSun,
 } from '../lib/icons';
 import type {
@@ -57,11 +59,14 @@ function buildShareEntries(
   files: FileItem[],
   knownFolders: string[],
   cwd: string,
+  query: string,
   sortBy: SortKey,
   typeFilter: TypeFilter,
 ): DirEntry[] {
+  const q = query.trim().toLowerCase();
   const clean = files.filter((f) => {
     if (baseName(f.rel_path) === '.keep') return false;
+    if (q && !f.rel_path.toLowerCase().includes(q)) return false;
     if (typeFilter === 'all' || typeFilter === 'recent') return true;
     const k = previewKind(f.rel_path);
     if (typeFilter === 'image') return k === 'image';
@@ -69,9 +74,23 @@ function buildShareEntries(
     if (typeFilter === 'audio') return k === 'audio';
     return k === 'pdf' || k === 'docx' || k === 'text';
   });
-  if (typeFilter !== 'all') {
-    const filtered = clean.map((f) => ({ kind: 'file' as const, name: f.rel_path, path: f.rel_path, file: f }));
-    return sortEntriesByKey(filtered, sortBy);
+  if (q || typeFilter !== 'all') {
+    const matchedFiles = clean.map((f) => ({ kind: 'file' as const, name: f.rel_path, path: f.rel_path, file: f }));
+    if (q && typeFilter === 'all') {
+      const folderSet = new Set<string>();
+      for (const fp of knownFolders) {
+        if (fp.toLowerCase().includes(q)) folderSet.add(fp);
+      }
+      const matchedFolders: DirEntry[] = Array.from(folderSet).map((fp) => ({
+        kind: 'folder' as const,
+        name: fp,
+        path: fp,
+        count: 0,
+        sizeBytes: 0,
+      }));
+      return sortEntriesByKey([...matchedFolders, ...matchedFiles], sortBy);
+    }
+    return sortEntriesByKey(matchedFiles, sortBy);
   }
   const prefix = cwd ? `${cwd}/` : '';
   const folderCounts = new Map<string, number>();
@@ -145,6 +164,7 @@ export function SharePortalPage({
   });
   const [sortBy, setSortBy] = useState<SortKey>('type-asc');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [uploads, setUploads] = useState<UploadProgressItem[]>([]);
   const [viewing, setViewing] = useState<FileItem | null>(null);
@@ -240,8 +260,8 @@ export function SharePortalPage({
   }, [cfg]);
 
   const entries = useMemo(
-    () => buildShareEntries(files, knownFolders, cwd, sortBy, typeFilter),
-    [files, knownFolders, cwd, sortBy, typeFilter],
+    () => buildShareEntries(files, knownFolders, cwd, query, sortBy, typeFilter),
+    [files, knownFolders, cwd, query, sortBy, typeFilter],
   );
   const galleryMedia = useMemo(
     () =>
@@ -537,6 +557,31 @@ export function SharePortalPage({
                 )}
 
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="relative sm:w-52">
+                    <IconSearch
+                      size={15}
+                      className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]"
+                    />
+                    <input
+                      type="search"
+                      value={query}
+                      onChange={(ev) => setQuery(ev.target.value)}
+                      placeholder="Cari file atau folder"
+                      aria-label="Cari file atau folder bersama"
+                      autoComplete="off"
+                      className="input min-h-[38px] py-1.5 pr-8 pl-9 text-xs"
+                    />
+                    {query && (
+                      <button
+                        type="button"
+                        onClick={() => setQuery('')}
+                        aria-label="Hapus pencarian"
+                        className="absolute top-1/2 right-1.5 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                      >
+                        <IconClose size={13} />
+                      </button>
+                    )}
+                  </div>
                   <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
                     <CustomSelect<TypeFilter>
                       compact

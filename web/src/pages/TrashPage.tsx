@@ -6,6 +6,16 @@ import type { TrashItem } from '../lib/types';
 import { ConfirmModal } from '../components/Modals';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
 
+function daysRemaining(purgeAfter?: string): { label: string; urgent: boolean } | null {
+  if (!purgeAfter) return null;
+  const ms = new Date(purgeAfter).getTime() - Date.now();
+  if (Number.isNaN(ms)) return null;
+  const days = Math.ceil(ms / (24 * 60 * 60 * 1000));
+  if (days <= 0) return { label: 'Segera dihapus', urgent: true };
+  if (days <= 3) return { label: `${days} hari lagi`, urgent: true };
+  return { label: `${days} hari lagi`, urgent: false };
+}
+
 export function TrashPage({
   items,
   loading,
@@ -53,7 +63,7 @@ export function TrashPage({
         </div>
       </div>
 
-      {loading && <LoadingState message="Memuat daftar sampah..." />}
+      {loading && <LoadingState message="Memuat daftar sampah..." variant="cards" />}
       {!loading && error && <ErrorState message={error} onRetry={() => void onRefresh()} />}
       {!loading && !error && items.length === 0 && (
         <EmptyState
@@ -64,19 +74,34 @@ export function TrashPage({
 
       {!loading && !error && items.length > 0 && (
         <div className="surface-card divide-y divide-[var(--border)] overflow-hidden">
-          {items.map((item) => (
-            <div
-              key={item.file_id}
-              className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="m-0 break-all text-sm font-medium text-[var(--text)]">
-                  {item.rel_path}
-                </p>
-                <p className="mt-0.5 mb-0 text-xs text-[var(--text-muted)]">
-                  {formatBytes(item.size_bytes)} · Dihapus {formatDate(item.deleted_at)}
-                </p>
-              </div>
+          {items.map((item) => {
+            const rem = daysRemaining(item.purge_after);
+            return (
+              <div
+                key={item.file_id}
+                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="m-0 break-all text-sm font-medium text-[var(--text)]">
+                      {item.rel_path}
+                    </p>
+                    {rem && (
+                      <span
+                        className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
+                          rem.urgent
+                            ? 'border-[var(--danger)]/40 bg-[var(--danger-soft)] text-[var(--danger)]'
+                            : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {rem.label}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 mb-0 text-xs text-[var(--text-muted)]">
+                    {formatBytes(item.size_bytes)} · Dihapus {formatDate(item.deleted_at)}
+                  </p>
+                </div>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -105,8 +130,9 @@ export function TrashPage({
                   <span>Hapus permanen</span>
                 </button>
               </div>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       )}
 

@@ -269,6 +269,7 @@ export function FileGrid({
   onOpenFile,
   onDownload,
   onInfoFile,
+  onExtractZip,
   onRename,
   onMove,
   onCutFile,
@@ -301,6 +302,7 @@ export function FileGrid({
   onOpenFile: (file: FileItem) => void;
   onDownload: (file: FileItem) => void;
   onInfoFile?: (file: FileItem) => void;
+  onExtractZip?: (file: FileItem) => void;
   onRename?: (file: FileItem) => void;
   onMove?: (file: FileItem) => void;
   onCutFile?: (file: FileItem) => void;
@@ -349,6 +351,9 @@ export function FileGrid({
     ];
     if (onInfoFile) {
       items.push({ label: 'Info file', icon: <IconInfo size={15} />, onSelect: () => onInfoFile(f) });
+    }
+    if (canEdit && onExtractZip && fileExtension(f.rel_path) === 'zip') {
+      items.push({ label: 'Ekstrak ZIP di sini', icon: <IconFolder size={15} />, onSelect: () => onExtractZip(f) });
     }
     if (onToggleStar) {
       const isStar = Boolean(starredIds?.has(f.file_id));

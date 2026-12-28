@@ -15,8 +15,9 @@ import {
   IconTrash,
   IconUsers,
 } from '../lib/icons';
-import type { NavSection, StorageQuota, ThemeMode, UserProfile } from '../lib/types';
+import type { NavSection, ShareLinkItem, StorageQuota, ThemeMode, TrashItem, UserProfile } from '../lib/types';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
+import { NotificationsPopover } from './NotificationsPopover';
 import { QuotaBar } from './QuotaBar';
 
 const BASE_NAV_ITEMS: { id: NavSection; label: string; icon: typeof IconFolder; adminOnly?: boolean }[] = [
@@ -40,6 +41,8 @@ export function AppShell({
   onOpenPassword,
   onLogout,
   trashCount,
+  shares = [],
+  trash = [],
   children,
 }: {
   active: NavSection;
@@ -52,6 +55,8 @@ export function AppShell({
   onOpenPassword: () => void;
   onLogout: () => void;
   trashCount: number;
+  shares?: ShareLinkItem[];
+  trash?: TrashItem[];
   children: ReactNode;
 }) {
   const isSuperAdmin = me?.role === 'superadmin';
@@ -101,16 +106,26 @@ export function AppShell({
               <span className="truncate text-[15px] font-semibold tracking-tight">CloudDrive</span>
             </div>
           )}
-          <button
-            type="button"
-            className="btn btn-ghost min-h-[38px] min-w-[38px] px-2"
-            onClick={() => setCollapsed((v) => !v)}
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-            title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-          >
-            <IconPanelCollapse size={18} />
-          </button>
+          <div className="flex items-center gap-1">
+            {!collapsed && (
+              <NotificationsPopover
+                quota={quota}
+                shares={shares}
+                trash={trash}
+                onNavigate={onNavigate}
+              />
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost min-h-[38px] min-w-[38px] px-2"
+              onClick={() => setCollapsed((v) => !v)}
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+              title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+            >
+              <IconPanelCollapse size={18} />
+            </button>
+          </div>
         </div>
 
         <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Menu CloudDrive">
@@ -232,14 +247,22 @@ export function AppShell({
           <span className="text-sm font-semibold">CloudDrive</span>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-ghost tap-target px-2"
-          onClick={onToggleTheme}
-          aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-        >
-          {theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
-        </button>
+        <div className="flex items-center gap-0.5">
+          <NotificationsPopover
+            quota={quota}
+            shares={shares}
+            trash={trash}
+            onNavigate={onNavigate}
+          />
+          <button
+            type="button"
+            className="btn btn-ghost tap-target px-2"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+          >
+            {theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
+          </button>
+        </div>
       </header>
 
       {/* Mobile slide-out drawer */}
