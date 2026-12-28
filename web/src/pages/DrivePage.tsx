@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   adminDownloadUrl,
+  adminThumbUrl,
   copyFile,
   copyFolder,
   createFile,
@@ -44,6 +45,7 @@ import { CreateActionMenu } from '../components/CreateActionMenu';
 import { CustomSelect } from '../components/CustomSelect';
 import { FileGrid } from '../components/FileGrid';
 import { FileInfoModal } from '../components/FileInfoModal';
+import { StorageInsightsModal } from '../components/StorageInsightsModal';
 import { DRAG_ITEM_MIME, FileTable, type DragMovePayload } from '../components/FileTable';
 import { ConfirmModal, CreateShareModal, MoveModal, PromptModal } from '../components/Modals';
 import { EmptyState, ErrorState, LoadingState } from '../components/StateViews';
@@ -182,6 +184,7 @@ export function DrivePage({
   const dragDepthRef = useRef(0);
   const [viewing, setViewing] = useState<FileItem | null>(null);
   const [infoFile, setInfoFile] = useState<FileItem | null>(null);
+  const [insightsOpen, setInsightsOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -788,6 +791,15 @@ export function DrivePage({
               >
                 <IconRefresh size={17} />
               </button>
+              <button
+                type="button"
+                className="btn min-h-[38px] px-2.5 text-xs"
+                onClick={() => setInsightsOpen(true)}
+                aria-label="Analisis penyimpanan"
+                title="Analisis penyimpanan & duplikat"
+              >
+                Analisis
+              </button>
             </div>
           </div>
         </div>
@@ -973,7 +985,13 @@ export function DrivePage({
           canShare
           selectedIds={selectedIds}
           selectedFolders={selectedFolders}
-          loadThumbUrl={(f) => fetchAuthenticatedBlobUrl(adminDownloadUrl(f.file_id, true))}
+          loadThumbUrl={async (f) => {
+            try {
+              return await fetchAuthenticatedBlobUrl(adminThumbUrl(f.file_id));
+            } catch {
+              return fetchAuthenticatedBlobUrl(adminDownloadUrl(f.file_id, true));
+            }
+          }}
           loadVideoThumbUrl={(f) => fetchMediaStreamUrl(f.file_id)}
           loadTextPreview={(f) => fetchAuthenticatedText(adminDownloadUrl(f.file_id, true))}
           loadDocxPreview={(f) => fetchDocxPreview(f.file_id)}
@@ -1122,6 +1140,14 @@ export function DrivePage({
           file={infoFile}
           canEdit
           onClose={() => setInfoFile(null)}
+        />
+      )}
+
+      {insightsOpen && (
+        <StorageInsightsModal
+          onOpenFile={setViewing}
+          onChanged={onRefresh}
+          onClose={() => setInsightsOpen(false)}
         />
       )}
 

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"clouddrive/server/internal/cache"
 	"clouddrive/server/internal/db"
 	"clouddrive/shared/contract"
 )
@@ -168,6 +169,20 @@ type ipRateLimiter struct {
 	window      time.Duration
 	progressive bool
 	entries     map[string]*rateEntry
+	redis       *cache.Client
+	namespace   string
+}
+
+func (rl *ipRateLimiter) attachRedis(c *cache.Client, namespace string) {
+	rl.mu.Lock()
+	rl.redis = c
+	rl.namespace = namespace
+	rl.mu.Unlock()
+}
+
+func (rl *ipRateLimiter) redisKeys(key string) (lockKey, failKey, strikeKey string) {
+	base := "cd:rl:" + rl.namespace + ":" + key
+	return base + ":lock", base + ":fail", base + ":strikes"
 }
 
 func newIPRateLimiter(limitPerMinute int) *ipRateLimiter {
@@ -210,6 +225,18 @@ func (rl *ipRateLimiter) pruneHitsLocked(e *rateEntry, cutoff time.Time) {
 
 // check returns (allowed, retryAfterSeconds) without recording a failure.
 func (rl *ipRateLimiter) check(key string) (bool, int) {
+	if rl.redis != nil && rl.redis.IsAvailable() {
+		lockKey, failKey, _ := rl.redisKeys(key)
+		if ttl, ok := rl.redis.TTL(lockKey); ok && ttl > 0 {
+			return false, ttl
+		}
+		if raw, ok := rl.redis.Get(failKey); ok {
+			if n, err := strconv.Atoi(raw); err == nil && n >= rl.limit {
+				return false, int(rl.window.Seconds())
+			}
+		}
+	}
+
 	now := time.Now()
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
@@ -233,6 +260,27 @@ func (rl *ipRateLimiter) check(key string) (bool, int) {
 
 // recordFailure records a failed auth attempt and triggers progressive lockout once limit is reached.
 func (rl *ipRateLimiter) recordFailure(key string) {
+	if rl.redis != nil && rl.redis.IsAvailable() {
+		lockKey, failKey, strikeKey := rl.redisKeys(key)
+		if count, err := rl.redis.IncrWithTTL(failKey, rl.window); err == nil {
+			if count >= int64(rl.limit) && rl.progressive {
+				strikes, _ := rl.redis.IncrWithTTL(strikeKey, 24*time.Hour)
+				var lockDur time.Duration
+				switch strikes {
+				case 1:
+					lockDur = time.Minute
+				case 2:
+					lockDur = 5 * time.Minute
+				default:
+					lockDur = 15 * time.Minute
+				}
+				_ = rl.redis.SetEX(lockKey, "1", lockDur)
+				_ = rl.redis.Del(failKey)
+			}
+			return
+		}
+	}
+
 	now := time.Now()
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
@@ -262,6 +310,10 @@ func (rl *ipRateLimiter) recordFailure(key string) {
 }
 
 func (rl *ipRateLimiter) reset(key string) {
+	if rl.redis != nil && rl.redis.IsAvailable() {
+		lockKey, failKey, strikeKey := rl.redisKeys(key)
+		_ = rl.redis.Del(lockKey, failKey, strikeKey)
+	}
 	rl.mu.Lock()
 	delete(rl.entries, key)
 	rl.mu.Unlock()

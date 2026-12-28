@@ -109,6 +109,19 @@ curl -fsSL https://raw.githubusercontent.com/LabibAbdullah1/clouddrive/main/scri
   -password "PASSWORD_BARU_KUAT"
 ```
 
+### Konfigurasi Redis Opsional (cPanel / VPS)
+Jika server Anda menyediakan Redis, tambahkan 1 baris environment variable berikut sebelum menjalankan server (jika tidak diisi atau Redis sedang tidak aktif, CloudDrive otomatis *fallback* ke mode in-memory/SQLite tanpa error):
+
+```bash
+# Unix Socket (umum di shared hosting cPanel)
+export CLOUDDRIVE_REDIS_URL="unix:///home/USERNAME/redis/redis.sock"
+
+# Atau TCP
+export CLOUDDRIVE_REDIS_URL="redis://127.0.0.1:6379/0"
+# Dengan password:
+export CLOUDDRIVE_REDIS_URL="redis://:PASSWORD@127.0.0.1:6379/0"
+```
+
 ---
 
 ## Dokumentasi Lengkap

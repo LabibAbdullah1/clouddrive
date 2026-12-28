@@ -2,11 +2,13 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -15,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"clouddrive/server/internal/cache"
 	"clouddrive/server/internal/db"
 	"clouddrive/server/internal/storage"
 	"clouddrive/shared/contract"
@@ -43,10 +46,11 @@ func DefaultConfig() Config {
 }
 
 type Server struct {
-	db           *db.Store
-	store        storage.BlobStore
-	cfg          Config
-	shareSecret  []byte
+	db            *db.Store
+	store         storage.BlobStore
+	cache         *cache.Client
+	cfg           Config
+	shareSecret   []byte
 	limiter       *ipRateLimiter
 	shareLimiter  *ipRateLimiter
 	uploadLimiter *ipRateLimiter
@@ -73,18 +77,82 @@ func NewServer(store *db.Store, blobs storage.BlobStore, cfg Config) *Server {
 	if cfg.DefaultChunkBytes <= 0 {
 		cfg = DefaultConfig()
 	}
+	var redisClient *cache.Client
+	if rawRedis := strings.TrimSpace(os.Getenv("CLOUDDRIVE_REDIS_URL")); rawRedis != "" {
+		rc, err := cache.NewClient(rawRedis)
+		if err != nil {
+			log.Printf("redis config ignored: %v", err)
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			if pingErr := rc.Ping(ctx); pingErr != nil {
+				log.Printf("redis unavailable (fallback to memory): %v", pingErr)
+			} else {
+				log.Printf("redis connected")
+			}
+			cancel()
+			redisClient = rc
+		}
+	}
+
 	s := &Server{
-		db:           store,
-		store:        blobs,
-		cfg:          cfg,
-		shareSecret:  loadOrCreateShareSecret(blobs.RootDir()),
+		db:            store,
+		store:         blobs,
+		cache:         redisClient,
+		cfg:           cfg,
+		shareSecret:   loadOrCreateShareSecret(blobs.RootDir()),
 		limiter:       newIPRateLimiter(cfg.LoginRatePerMinute),
 		shareLimiter:  newProgressiveLimiter(5, time.Minute, true),
 		uploadLimiter: newProgressiveLimiter(10, time.Minute, false),
 		mux:           http.NewServeMux(),
 	}
+	if redisClient != nil {
+		s.limiter.attachRedis(redisClient, "login")
+		s.shareLimiter.attachRedis(redisClient, "share")
+		s.uploadLimiter.attachRedis(redisClient, "upload")
+	}
 	s.registerRoutes()
+	s.startOrphanChunkCleanup()
 	return s
+}
+
+// startOrphanChunkCleanup periodically removes abandoned resumable upload chunk directories older than ChunkTTL.
+func (s *Server) startOrphanChunkCleanup() {
+	ttl := s.cfg.ChunkTTL
+	if ttl <= 0 {
+		ttl = 24 * time.Hour
+	}
+	go func() {
+		clean := func() {
+			chunksDir := filepath.Join(s.store.RootDir(), ".chunks")
+			entries, err := os.ReadDir(chunksDir)
+			if err != nil {
+				return
+			}
+			cutoff := time.Now().Add(-ttl)
+			removed := 0
+			for _, ent := range entries {
+				info, iErr := ent.Info()
+				if iErr != nil {
+					continue
+				}
+				if info.ModTime().Before(cutoff) {
+					if rErr := os.RemoveAll(filepath.Join(chunksDir, ent.Name())); rErr == nil {
+						removed++
+					}
+				}
+			}
+			if removed > 0 {
+				log.Printf("cleaned up %d expired resumable chunk entries", removed)
+			}
+		}
+		time.Sleep(30 * time.Second)
+		clean()
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			clean()
+		}
+	}()
 }
 
 func (s *Server) Handler() http.Handler {
@@ -137,6 +205,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/files/create", s.requireAuth(s.handleCreateFile))
 	s.mux.HandleFunc("POST /api/v1/files/upload", s.requireAuth(s.handleWebUpload))
 	s.mux.HandleFunc("GET /api/v1/files/download", s.requireAuth(s.handleDownload))
+	s.mux.HandleFunc("GET /api/v1/files/{file_id}/thumb", s.requireAuth(s.handleFileThumb))
+	s.mux.HandleFunc("GET /api/v1/storage/insights", s.requireAuth(s.handleStorageInsights))
 	s.mux.HandleFunc("POST /api/v1/files/{file_id}/media-token", s.requireAuth(s.handleCreateMediaToken))
 	s.mux.HandleFunc("GET /api/v1/files/stream", s.handleStreamMedia)
 	s.mux.HandleFunc("POST /api/v1/files/download-zip", s.requireAuth(s.handleDownloadSelectedZip))

@@ -968,3 +968,42 @@ export async function shareFetchDocxPreview(cfg: ShareBootstrap, fileId?: string
   );
   return data.text || '';
 }
+
+export interface InsightFileItem {
+  file_id: string;
+  rel_path: string;
+  size_bytes: number;
+  version: number;
+  updated_at?: string;
+}
+
+export interface CategoryStatItem {
+  key: 'video' | 'image' | 'doc' | 'other';
+  label: string;
+  count: number;
+  size_bytes: number;
+}
+
+export interface DuplicateGroupItem {
+  sha256: string;
+  size_bytes: number;
+  wasted_bytes: number;
+  files: InsightFileItem[];
+}
+
+export interface StorageInsightsResponse {
+  total_files: number;
+  total_bytes: number;
+  total_wasted_bytes: number;
+  breakdown: CategoryStatItem[];
+  largest_files: InsightFileItem[];
+  duplicates: DuplicateGroupItem[];
+}
+
+export function adminThumbUrl(fileId: string): string {
+  return `/api/v1/files/${encodeURIComponent(fileId)}/thumb`;
+}
+
+export async function fetchStorageInsights(): Promise<StorageInsightsResponse> {
+  return request<StorageInsightsResponse>('/api/v1/storage/insights', {}, true);
+}
