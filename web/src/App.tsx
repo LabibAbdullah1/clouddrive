@@ -101,7 +101,10 @@ export function App() {
   const [trashError, setTrashError] = useState('');
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    const meta = document.getElementById('cd-theme-color');
+    if (meta) meta.setAttribute('content', isDark ? '#171b22' : '#ffffff');
     try {
       localStorage.setItem('cd_theme', theme);
     } catch {

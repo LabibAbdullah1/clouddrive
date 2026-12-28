@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f52ba" />
+    <meta id="cd-theme-color" name="theme-color" content="#ffffff" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -12,8 +12,13 @@
       (function () {
         try {
           var saved = localStorage.getItem('cd_theme');
-          if (saved === 'dark') {
+          var isDark = saved === 'dark';
+          if (isDark) {
             document.documentElement.classList.add('dark');
+          }
+          var meta = document.getElementById('cd-theme-color');
+          if (meta) {
+            meta.setAttribute('content', isDark ? '#171b22' : '#ffffff');
           }
           if ('serviceWorker' in navigator && !window.__CLOUDDRIVE_SHARE__) {
             window.addEventListener('load', function () {
@@ -23,7 +28,7 @@
         } catch (e) {}
       })();
     </script>
-    <script type="module" crossorigin src="/assets/index-u9zoU55L.js"></script>
+    <script type="module" crossorigin src="/assets/index-DAotEkII.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-DrsHq92p.css">
   </head>
   <body>
