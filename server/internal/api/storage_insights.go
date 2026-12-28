@@ -77,7 +77,7 @@ func (s *Server) handleStorageInsights(w http.ResponseWriter, r *http.Request) {
 		if f.IsDeleted || !inScope(u, f.RelPath) {
 			continue
 		}
-		if filepath.Base(f.RelPath) == ".keep" {
+		if filepath.Base(f.RelPath) == ".keep" || isSystemSecretPath(f.RelPath) {
 			continue
 		}
 		dto := insightFileDTO{

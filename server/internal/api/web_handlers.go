@@ -72,7 +72,7 @@ func isSystemSecretPath(relPath string) bool {
 	norm := strings.ToLower(strings.ReplaceAll(relPath, `\`, `/`))
 	for _, seg := range strings.Split(norm, "/") {
 		switch seg {
-		case ".share_secret", ".chunks", ".trash", ".tmp", ".versions",
+		case ".share_secret", ".chunks", ".trash", ".tmp", ".versions", ".thumbs",
 			".syncignore",
 			"clouddrive.db", "clouddrive.db-wal", "clouddrive.db-shm",
 			"server.log":
