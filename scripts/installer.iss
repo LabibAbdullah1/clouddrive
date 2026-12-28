@@ -53,7 +53,7 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch CloudDrive Tray now"; Fl
 ; Safely stop tray & CLI WITHOUT touching unrelated rclone processes or deleting any server files.
 Filename: "taskkill.exe"; Parameters: "/F /IM clouddrive-tray.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillTray"
 Filename: "taskkill.exe"; Parameters: "/F /IM clouddrive.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillCli"
-Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-CimInstance Win32_Process -Filter \""Name='rclone.exe'\"" | Where-Object { $_.CommandLine -match 'CloudDrive' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"""; Flags: runhidden waituntilterminated; RunOnceId: "KillCloudDriveRclone"
+Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-CimInstance Win32_Process -Filter \""Name='rclone.exe'\"" | Where-Object {{ $_.CommandLine -match 'CloudDrive' } | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }"""; Flags: runhidden waituntilterminated; RunOnceId: "KillCloudDriveRclone"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\CloudDrive"
