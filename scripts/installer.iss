@@ -1,5 +1,7 @@
 #define MyAppName "CloudDrive"
-#define MyAppVersion "5.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "5.0.0"
+#endif
 #define MyAppPublisher "LabibAbdullah1"
 #define MyAppURL "https://github.com/LabibAbdullah1/clouddrive"
 #define MyAppExeName "clouddrive-tray.exe"
@@ -54,6 +56,9 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch CloudDrive Tray now"; Fl
 Filename: "taskkill.exe"; Parameters: "/F /IM clouddrive-tray.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillTray"
 Filename: "taskkill.exe"; Parameters: "/F /IM clouddrive.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillCli"
 Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-CimInstance Win32_Process -Filter \""Name='rclone.exe'\"" | Where-Object {{ $_.CommandLine -match 'CloudDrive' } | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }"""; Flags: runhidden waituntilterminated; RunOnceId: "KillCloudDriveRclone"
+
+[InstallDelete]
+Type: files; Name: "{%USERPROFILE}\CloudDrive\.syncignore"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\CloudDrive"

@@ -68,14 +68,23 @@ jobs:
       - name: Build Windows binaries
         shell: pwsh
         run: |
+          $ver = "5.0.0"
+          if ("${{ github.ref }}" -like "refs/tags/v*") {
+            $ver = "${{ github.ref_name }}".TrimStart("v")
+          }
+          Write-Host "Building Windows client version: $ver"
           New-Item -ItemType Directory -Force -Path bin, dist | Out-Null
           $env:CGO_ENABLED="0"; $env:GOOS="windows"; $env:GOARCH="amd64"
-          go build -trimpath -ldflags="-s -w" -o bin/clouddrive.exe ./client/cmd/client
-          go build -trimpath -ldflags="-H windowsgui -s -w" -o bin/clouddrive-tray.exe ./client/cmd/tray
+          go build -trimpath -ldflags="-s -w -X main.version=$ver" -o bin/clouddrive.exe ./client/cmd/client
+          go build -trimpath -ldflags="-H windowsgui -s -w -X main.appVersion=$ver" -o bin/clouddrive-tray.exe ./client/cmd/tray
 
       - name: Build Inno Setup installer
         shell: pwsh
         run: |
+          $ver = "5.0.0"
+          if ("${{ github.ref }}" -like "refs/tags/v*") {
+            $ver = "${{ github.ref_name }}".TrimStart("v")
+          }
           $iscc = Get-Command iscc -ErrorAction SilentlyContinue
           if (-not $iscc) {
             $fallback = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -88,7 +97,7 @@ jobs:
           } else {
             $isccPath = $iscc.Source
           }
-          & $isccPath scripts\installer.iss
+          & $isccPath "/DMyAppVersion=$ver" scripts\installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4

@@ -19,7 +19,7 @@ import (
 	"clouddrive/client/internal/watcher"
 )
 
-const version = "5.0.0"
+var version = "5.0.0"
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
