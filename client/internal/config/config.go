@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 type SafetyGuardConfig struct {
 	MaxDeletePercent int `json:"max_delete_percent"`
 	MaxDeleteCount   int `json:"max_delete_count"`
+	MaxUploadCount   int `json:"max_upload_count"`
 }
 
 type RateLimitConfig struct {
@@ -92,6 +94,9 @@ func (c *Config) ApplyDefaults() {
 	if c.SafetyGuard.MaxDeleteCount <= 0 {
 		c.SafetyGuard.MaxDeleteCount = 100
 	}
+	if c.SafetyGuard.MaxUploadCount <= 0 {
+		c.SafetyGuard.MaxUploadCount = 5000
+	}
 	if strings.TrimSpace(c.Mount.DriveLetter) == "" {
 		c.Mount.DriveLetter = "E:"
 	}
@@ -115,6 +120,82 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.SyncDir) == "" {
 		return errors.New("sync_dir is required")
+	}
+	return nil
+}
+
+// AppDataDir returns the per-user CloudDrive config/state directory (e.g. %APPDATA%\CloudDrive).
+func AppDataDir() string {
+	base, err := os.UserConfigDir()
+	if err != nil || base == "" {
+		base = "."
+	}
+	return filepath.Join(base, "CloudDrive")
+}
+
+// DefaultStateDBPath returns the state SQLite path stored outside the user's sync folder.
+func DefaultStateDBPath(clientID string) string {
+	name := "state.db"
+	if strings.TrimSpace(clientID) != "" {
+		name = "state-" + strings.TrimSpace(clientID) + ".db"
+	}
+	return filepath.Join(AppDataDir(), name)
+}
+
+// DefaultIgnorePath returns the ignore config file path stored outside the user's sync folder.
+func DefaultIgnorePath() string {
+	return filepath.Join(AppDataDir(), "syncignore")
+}
+
+// MigrateLegacyLocalFile moves oldPath (and SQLite -wal/-shm sidecars when isSQLite is true)
+// into newPath if newPath does not already exist, leaving the sync folder clean.
+func MigrateLegacyLocalFile(oldPath, newPath string, isSQLite bool) error {
+	if oldPath == "" || newPath == "" || filepath.Clean(oldPath) == filepath.Clean(newPath) {
+		return nil
+	}
+	if _, err := os.Stat(newPath); err == nil {
+		return nil
+	}
+	if _, err := os.Stat(oldPath); err != nil {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
+		return err
+	}
+
+	copyOne := func(src, dst string) error {
+		in, err := os.Open(src)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			_ = out.Close()
+			return err
+		}
+		return out.Close()
+	}
+
+	if err := copyOne(oldPath, newPath); err != nil {
+		return err
+	}
+	if isSQLite {
+		for _, suffix := range []string{"-wal", "-shm"} {
+			src := oldPath + suffix
+			if _, err := os.Stat(src); err == nil {
+				_ = copyOne(src, newPath+suffix)
+			}
+		}
+	}
+	_ = os.Remove(oldPath)
+	if isSQLite {
+		for _, suffix := range []string{"-wal", "-shm"} {
+			_ = os.Remove(oldPath + suffix)
+		}
 	}
 	return nil
 }

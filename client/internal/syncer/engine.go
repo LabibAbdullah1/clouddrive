@@ -17,7 +17,10 @@ import (
 	"clouddrive/shared/pathsanitize"
 )
 
-var ErrSafetyGuardTriggered = errors.New("mass-delete safety guard triggered")
+var (
+	ErrSafetyGuardTriggered     = errors.New("mass-delete safety guard triggered")
+	ErrMassUploadGuardTriggered = errors.New("mass-upload safety guard triggered")
+)
 
 type Config struct {
 	ClientID         string
@@ -25,6 +28,7 @@ type Config struct {
 	ChunkSize        int64
 	MaxDeletePercent int
 	MaxDeleteCount   int
+	MaxUploadCount   int
 }
 
 type Report struct {
@@ -51,6 +55,9 @@ func NewEngine(cfg Config, apiClient *api.Client, store *db.Store, ignore *watch
 	}
 	if cfg.MaxDeleteCount <= 0 {
 		cfg.MaxDeleteCount = 100
+	}
+	if cfg.MaxUploadCount <= 0 {
+		cfg.MaxUploadCount = 5000
 	}
 	if ignore == nil {
 		ignore = watcher.DefaultIgnoreMatcher()
@@ -96,6 +103,26 @@ func (e *Engine) pull(ctx context.Context, rep *Report) error {
 			// Echo suppression: skip events originated by this device.
 			if ev.OriginClientID == e.cfg.ClientID {
 				cursor = ev.Seq
+				continue
+			}
+
+			// Never download server .keep markers or ignored/internal files to the local sync folder.
+			if strings.EqualFold(filepath.Base(filepath.FromSlash(cleanPath)), ".keep") {
+				if ev.EventType == contract.EventUpsert || ev.EventType == contract.EventRename {
+					localPath := filepath.Join(e.cfg.SyncDir, filepath.FromSlash(cleanPath))
+					_ = os.MkdirAll(filepath.Dir(localPath), 0o755)
+				}
+				cursor = ev.Seq
+				if err := e.store.SetCursor(ctx, cursor); err != nil {
+					return err
+				}
+				continue
+			}
+			if e.ignore.ShouldIgnore(cleanPath) {
+				cursor = ev.Seq
+				if err := e.store.SetCursor(ctx, cursor); err != nil {
+					return err
+				}
 				continue
 			}
 
@@ -205,6 +232,9 @@ func (e *Engine) applyRemoteRename(ctx context.Context, ev contract.ManifestEven
 }
 
 func (e *Engine) applyRemoteDelete(ctx context.Context, ev contract.ManifestEvent, relPath string) error {
+	if watcher.IsInternalFile(relPath) || e.ignore.ShouldIgnore(relPath) {
+		return nil
+	}
 	localPath := filepath.Join(e.cfg.SyncDir, filepath.FromSlash(relPath))
 	_ = os.Remove(localPath)
 	return e.store.DeleteSyncState(ctx, relPath)
@@ -229,6 +259,7 @@ func (e *Engine) push(ctx context.Context, rep *Report) error {
 	}
 
 	diskMap := make(map[string]localFileInfo)
+	untrackedCount := 0
 	err = filepath.Walk(e.cfg.SyncDir, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -249,6 +280,12 @@ func (e *Engine) push(ctx context.Context, rep *Report) error {
 		rel, err := pathsanitize.Sanitize(relRaw)
 		if err != nil || e.ignore.ShouldIgnore(rel) {
 			return nil
+		}
+		if _, ok := prevMap[rel]; !ok {
+			untrackedCount++
+			if e.cfg.MaxUploadCount > 0 && untrackedCount > e.cfg.MaxUploadCount {
+				return fmt.Errorf("%w: %d new local files exceed limit %d", ErrMassUploadGuardTriggered, untrackedCount, e.cfg.MaxUploadCount)
+			}
 		}
 		// Never re-upload generated conflict copies automatically? Actually let them sync so no data is lost.
 		lf := localFileInfo{

@@ -352,9 +352,12 @@ func (a *trayApp) runSyncLoop(ctx context.Context) {
 		a.setStatus("Error: sync dir")
 		return
 	}
+	dbPath := config.DefaultStateDBPath(a.cfg.ClientID)
+	_ = config.MigrateLegacyLocalFile(filepath.Join(a.cfg.SyncDir, ".clouddrive-state.db"), dbPath, true)
+	ignorePath := config.DefaultIgnorePath()
+	_ = config.MigrateLegacyLocalFile(filepath.Join(a.cfg.SyncDir, ".syncignore"), ignorePath, false)
 	hideLocalSystemFiles(a.cfg.SyncDir)
 
-	dbPath := filepath.Join(a.cfg.SyncDir, ".clouddrive-state.db")
 	store, err := db.Open(dbPath)
 	if err != nil {
 		slog.Error("open client db failed", "err", err)
@@ -363,10 +366,7 @@ func (a *trayApp) runSyncLoop(ctx context.Context) {
 	}
 	defer func() { _ = store.Close() }()
 
-	ignore := watcher.DefaultIgnoreMatcher()
-	if loaded, err := watcher.LoadIgnoreFile(filepath.Join(a.cfg.SyncDir, ".syncignore")); err == nil {
-		ignore = loaded
-	}
+	ignore, _ := watcher.LoadIgnoreFileMerged(ignorePath)
 
 	eng := syncer.NewEngine(syncer.Config{
 		ClientID:         a.cfg.ClientID,
@@ -374,6 +374,7 @@ func (a *trayApp) runSyncLoop(ctx context.Context) {
 		ChunkSize:        a.cfg.ChunkSizeBytes,
 		MaxDeletePercent: a.cfg.SafetyGuard.MaxDeletePercent,
 		MaxDeleteCount:   a.cfg.SafetyGuard.MaxDeleteCount,
+		MaxUploadCount:   a.cfg.SafetyGuard.MaxUploadCount,
 	}, api.NewClient(a.cfg.ServerURL, a.token, a.cfg.ClientID), store, ignore)
 
 	w, err := watcher.New(a.cfg.SyncDir, time.Duration(a.cfg.DebounceMS)*time.Millisecond, ignore)

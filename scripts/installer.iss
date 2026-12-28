@@ -14,6 +14,8 @@ DefaultDirName={localappdata}\CloudDrive\bin
 DisableDirPage=yes
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
+CloseApplications=yes
+RestartApplications=yes
 OutputDir=..\dist
 OutputBaseFilename=CloudDrive-Setup
 SetupIconFile=..\assets\clouddrive.ico
@@ -33,7 +35,7 @@ Name: "installdeps"; Description: "Install WinFsp & rclone via winget (required 
 Source: "..\bin\clouddrive.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\bin\clouddrive-tray.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\clouddrive.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\client\configs\default.syncignore"; DestDir: "{%USERPROFILE}\CloudDrive"; DestName: ".syncignore"; Attribs: hidden; Flags: onlyifdoesntexist
+Source: "..\client\configs\default.syncignore"; DestDir: "{userappdata}\CloudDrive"; DestName: "syncignore"; Flags: onlyifdoesntexist
 
 [Icons]
 Name: "{group}\CloudDrive Tray"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\clouddrive.ico"
@@ -48,16 +50,17 @@ Filename: "winget"; Parameters: "install --id Rclone.Rclone -e --accept-package-
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch CloudDrive Tray now"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-; Safely stop tray, CLI & rclone mount WITHOUT deleting any files on the server.
+; Safely stop tray & CLI WITHOUT touching unrelated rclone processes or deleting any server files.
 Filename: "taskkill.exe"; Parameters: "/F /IM clouddrive-tray.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillTray"
 Filename: "taskkill.exe"; Parameters: "/F /IM clouddrive.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillCli"
-Filename: "taskkill.exe"; Parameters: "/F /IM rclone.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillRclone"
+Filename: "powershell.exe"; Parameters: "-NoProfile -Command ""Get-CimInstance Win32_Process -Filter \""Name='rclone.exe'\"" | Where-Object { $_.CommandLine -match 'CloudDrive' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"""; Flags: runhidden waituntilterminated; RunOnceId: "KillCloudDriveRclone"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\CloudDrive"
 Type: filesandordirs; Name: "{userappdata}\CloudDrive"
 Type: files; Name: "{userstartup}\CloudDrive.lnk"
 Type: files; Name: "{userstartup}\CloudDrive-Sync.cmd"
+Type: files; Name: "{%USERPROFILE}\CloudDrive\.syncignore"
 Type: files; Name: "{%USERPROFILE}\CloudDrive\.clouddrive-state.db"
 Type: files; Name: "{%USERPROFILE}\CloudDrive\.clouddrive-state.db-wal"
 Type: files; Name: "{%USERPROFILE}\CloudDrive\.clouddrive-state.db-shm"
@@ -77,10 +80,20 @@ begin
   ServerPage.Add('Password:', True);
   ServerPage.Add('Preferred Drive Letter (e.g. E:):', False);
 
-  ServerPage.Values[0] := 'https://drive.example.com';
-  ServerPage.Values[1] := 'admin';
+  ServerPage.Values[0] := '';
+  ServerPage.Values[1] := '';
   ServerPage.Values[2] := '';
   ServerPage.Values[3] := 'E:';
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Result := '';
+  // Stop running CloudDrive processes cleanly before overwriting binaries during an update.
+  Exec('taskkill.exe', '/F /IM clouddrive-tray.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM clouddrive.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -120,28 +133,32 @@ begin
     ForceDirectories(SyncDir);
     CfgPath := ExpandConstant('{localappdata}\CloudDrive\config.json');
 
-    StringChangeEx(SyncDir, '\', '\\', True);
-    Json := '{' + #13#10 +
-            '  "server_url": "' + ServerUrl + '",' + #13#10 +
-            '  "client_id": "' + ClientId + '",' + #13#10 +
-            '  "sync_dir": "' + SyncDir + '",' + #13#10 +
-            '  "poll_interval_seconds": 30,' + #13#10 +
-            '  "debounce_ms": 800,' + #13#10 +
-            '  "chunk_size_bytes": 4194304,' + #13#10 +
-            '  "max_parallel_chunks": 2,' + #13#10 +
-            '  "safety_guard": { "max_delete_percent": 20, "max_delete_count": 100 },' + #13#10 +
-            '  "rate_limit": { "upload_kbps": 0, "download_kbps": 0 },' + #13#10 +
-            '  "mount": {' + #13#10 +
-            '    "enabled": true,' + #13#10 +
-            '    "auto_mount": true,' + #13#10 +
-            '    "drive_letter": "' + DriveLetter + '",' + #13#10 +
-            '    "username": "' + Username + '",' + #13#10 +
-            '    "cache_max_size": "1G",' + #13#10 +
-            '    "cache_max_age": "10m",' + #13#10 +
-            '    "sync_folder_enabled": false' + #13#10 +
-            '  }' + #13#10 +
-            '}' + #13#10;
-    SaveStringToFile(CfgPath, Json, False);
+    // Preserve existing user settings during updates.
+    if not FileExists(CfgPath) then
+    begin
+      StringChangeEx(SyncDir, '\', '\\', True);
+      Json := '{' + #13#10 +
+              '  "server_url": "' + ServerUrl + '",' + #13#10 +
+              '  "client_id": "' + ClientId + '",' + #13#10 +
+              '  "sync_dir": "' + SyncDir + '",' + #13#10 +
+              '  "poll_interval_seconds": 30,' + #13#10 +
+              '  "debounce_ms": 800,' + #13#10 +
+              '  "chunk_size_bytes": 4194304,' + #13#10 +
+              '  "max_parallel_chunks": 2,' + #13#10 +
+              '  "safety_guard": { "max_delete_percent": 20, "max_delete_count": 100, "max_upload_count": 5000 },' + #13#10 +
+              '  "rate_limit": { "upload_kbps": 0, "download_kbps": 0 },' + #13#10 +
+              '  "mount": {' + #13#10 +
+              '    "enabled": true,' + #13#10 +
+              '    "auto_mount": true,' + #13#10 +
+              '    "drive_letter": "' + DriveLetter + '",' + #13#10 +
+              '    "username": "' + Username + '",' + #13#10 +
+              '    "cache_max_size": "1G",' + #13#10 +
+              '    "cache_max_age": "10m",' + #13#10 +
+              '    "sync_folder_enabled": false' + #13#10 +
+              '  }' + #13#10 +
+              '}' + #13#10;
+      SaveStringToFile(CfgPath, Json, False);
+    end;
 
     if Password <> '' then
     begin

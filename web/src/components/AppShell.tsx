@@ -3,6 +3,7 @@ import {
   IconActivity,
   IconClose,
   IconCloud,
+  IconDownload,
   IconFolder,
   IconKey,
   IconLogout,
@@ -39,6 +40,7 @@ export function AppShell({
   theme,
   onToggleTheme,
   onOpenPassword,
+  onOpenDesktopApp,
   onLogout,
   trashCount,
   shares = [],
@@ -53,6 +55,7 @@ export function AppShell({
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenPassword: () => void;
+  onOpenDesktopApp?: () => void;
   onLogout: () => void;
   trashCount: number;
   shares?: ShareLinkItem[];
@@ -205,6 +208,16 @@ export function AppShell({
                 </div>
               )}
             </div>
+          )}
+          {!collapsed && me && onOpenDesktopApp && (
+            <button
+              type="button"
+              className="btn btn-ghost w-full justify-start px-2.5 text-xs text-[var(--text-muted)]"
+              onClick={onOpenDesktopApp}
+            >
+              <IconDownload size={15} />
+              <span className="truncate">Aplikasi Desktop</span>
+            </button>
           )}
           {!collapsed && me && (
             <button
@@ -371,6 +384,19 @@ export function AppShell({
                 </div>
               )}
               <QuotaBar quota={quota} loading={quotaLoading} label={quotaLabel} />
+              {onOpenDesktopApp && (
+                <button
+                  type="button"
+                  className="btn w-full justify-center"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    onOpenDesktopApp();
+                  }}
+                >
+                  <IconDownload size={17} />
+                  <span>Aplikasi Desktop</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="btn w-full justify-center"

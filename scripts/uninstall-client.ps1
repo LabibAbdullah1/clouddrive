@@ -1,16 +1,20 @@
 $ErrorActionPreference = "SilentlyContinue"
 
-# Stop tray, CLI, and rclone mount safely WITHOUT deleting any files on the server.
-Get-Process -Name "clouddrive-tray","clouddrive","rclone" | Stop-Process -Force
+# Stop tray, CLI, and ONLY CloudDrive's own rclone mount safely WITHOUT deleting any server files.
+Get-Process -Name "clouddrive-tray","clouddrive" | Stop-Process -Force
+Get-CimInstance Win32_Process -Filter "Name='rclone.exe'" |
+    Where-Object { $_.CommandLine -match "CloudDrive" } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 Start-Sleep -Milliseconds 300
 
 # Remove auto-start entries
 $StartupDir = [Environment]::GetFolderPath("Startup")
 Remove-Item -Path (Join-Path $StartupDir "CloudDrive*") -Force
 
-# Remove local app, config, logs, VFS cache, and DPAPI tokens
+# Remove local app, config, logs, VFS cache, DPAPI tokens, and legacy sync folder files
 Remove-Item -Path (Join-Path $env:LOCALAPPDATA "CloudDrive") -Recurse -Force
 Remove-Item -Path (Join-Path $env:APPDATA "CloudDrive") -Recurse -Force
+Remove-Item -Path (Join-Path $env:USERPROFILE "CloudDrive\.syncignore") -Force
 Remove-Item -Path (Join-Path $env:USERPROFILE "CloudDrive\.clouddrive-state.db*") -Force
 
 Write-Host "CloudDrive berhasil dibersihkan total dari PC lokal (tray, config, cache, token DPAPI)."

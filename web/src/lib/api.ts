@@ -1007,3 +1007,15 @@ export function adminThumbUrl(fileId: string): string {
 export async function fetchStorageInsights(): Promise<StorageInsightsResponse> {
   return request<StorageInsightsResponse>('/api/v1/storage/insights', {}, true);
 }
+
+export interface ClientReleaseInfo {
+  version: string;
+  release_url: string;
+  installer_url: string;
+  installer_name: string;
+  installer_size: number;
+}
+
+export async function fetchClientLatest(): Promise<ClientReleaseInfo> {
+  return request<ClientReleaseInfo>('/api/v1/client/latest', {}, true);
+}

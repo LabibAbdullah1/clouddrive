@@ -21,7 +21,9 @@ New-Item -ItemType Directory -Force -Path $BinDir, $SyncDir | Out-Null
 Copy-Item -Path $BinarySource -Destination $ExeDest -Force
 
 $IgnoreSrc = ".\client\configs\default.syncignore"
-$IgnoreDst = Join-Path $SyncDir ".syncignore"
+$AppDataDir = Join-Path $env:APPDATA "CloudDrive"
+$IgnoreDst = Join-Path $AppDataDir "syncignore"
+New-Item -ItemType Directory -Force -Path $AppDataDir | Out-Null
 if ((Test-Path $IgnoreSrc) -and -not (Test-Path $IgnoreDst)) {
     Copy-Item -Path $IgnoreSrc -Destination $IgnoreDst -Force
 }

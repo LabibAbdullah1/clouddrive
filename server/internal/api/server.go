@@ -194,6 +194,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/v1/upload/{upload_id}", s.requireAuth(s.handleUploadAbort))
 
 	s.mux.HandleFunc("GET /api/v1/storage/quota", s.requireAuth(s.handleStorageQuota))
+	s.mux.HandleFunc("GET /api/v1/client/latest", s.requireAuth(s.handleClientLatest))
 	s.mux.HandleFunc("GET /api/v1/files", s.requireAuth(s.handleListFiles))
 	s.mux.HandleFunc("GET /api/v1/files/trash", s.requireAuth(s.handleListTrash))
 	s.mux.HandleFunc("DELETE /api/v1/files/trash", s.requireAuth(s.handleEmptyTrash))

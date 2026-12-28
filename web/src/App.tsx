@@ -24,6 +24,7 @@ import type {
   ViewMode,
 } from './lib/types';
 import { AppShell } from './components/AppShell';
+import { DesktopAppModal } from './components/DesktopAppModal';
 import { GlobalUploadWidget } from './components/GlobalUploadWidget';
 import { ModalFrame } from './components/Modals';
 import { useUploadManager } from './lib/useUploadManager';
@@ -79,6 +80,7 @@ export function App() {
   const [usersError, setUsersError] = useState('');
 
   const [pwOpen, setPwOpen] = useState(false);
+  const [desktopAppOpen, setDesktopAppOpen] = useState(false);
   const [pwCur, setPwCur] = useState('');
   const [pwNew, setPwNew] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
@@ -290,6 +292,7 @@ export function App() {
         setPwDone('');
         setPwOpen(true);
       }}
+      onOpenDesktopApp={() => setDesktopAppOpen(true)}
       trashCount={trash.length}
       shares={shares}
       trash={trash}
@@ -425,6 +428,12 @@ export function App() {
             </div>
           </form>
         </ModalFrame>
+      )}
+      {desktopAppOpen && (
+        <DesktopAppModal
+          username={me?.username}
+          onClose={() => setDesktopAppOpen(false)}
+        />
       )}
     </AppShell>
   );

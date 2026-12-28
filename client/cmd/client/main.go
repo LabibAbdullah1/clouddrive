@@ -163,7 +163,8 @@ func runSync(args []string) {
 	}
 
 	if *dbPath == "" {
-		*dbPath = filepath.Join(cfg.SyncDir, ".clouddrive-state.db")
+		*dbPath = config.DefaultStateDBPath(cfg.ClientID)
+		_ = config.MigrateLegacyLocalFile(filepath.Join(cfg.SyncDir, ".clouddrive-state.db"), *dbPath, true)
 	}
 
 	if err := os.MkdirAll(cfg.SyncDir, 0o755); err != nil {
@@ -178,11 +179,9 @@ func runSync(args []string) {
 	}
 	defer func() { _ = store.Close() }()
 
-	ignore := watcher.DefaultIgnoreMatcher()
-	ignorePath := filepath.Join(cfg.SyncDir, ".syncignore")
-	if loaded, err := watcher.LoadIgnoreFile(ignorePath); err == nil {
-		ignore = loaded
-	}
+	ignorePath := config.DefaultIgnorePath()
+	_ = config.MigrateLegacyLocalFile(filepath.Join(cfg.SyncDir, ".syncignore"), ignorePath, false)
+	ignore, _ := watcher.LoadIgnoreFileMerged(ignorePath)
 
 	eng := syncer.NewEngine(syncer.Config{
 		ClientID:         cfg.ClientID,
@@ -190,6 +189,7 @@ func runSync(args []string) {
 		ChunkSize:        cfg.ChunkSizeBytes,
 		MaxDeletePercent: cfg.SafetyGuard.MaxDeletePercent,
 		MaxDeleteCount:   cfg.SafetyGuard.MaxDeleteCount,
+		MaxUploadCount:   cfg.SafetyGuard.MaxUploadCount,
 	}, api.NewClient(cfg.ServerURL, tok, cfg.ClientID), store, ignore)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

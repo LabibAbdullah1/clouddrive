@@ -274,3 +274,58 @@ func TestTwoClientSyncConflictRenameIgnoreAndGuard(t *testing.T) {
 		t.Fatalf("safety guard failed: %d files deleted on server", deletedCount)
 	}
 }
+
+func TestKeepSkippedAndMassUploadGuard(t *testing.T) {
+	ts, fs := newFakeServer(t)
+	defer ts.Close()
+	ctx := context.Background()
+
+	dir := t.TempDir()
+	st, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	// Seed a remote .keep event representing an empty folder from Web.
+	fs.mu.Lock()
+	fs.seq++
+	fs.events = append(fs.events, contract.ManifestEvent{
+		Seq:            fs.seq,
+		FileID:         "f_keep_1",
+		EventType:      contract.EventUpsert,
+		RelPath:        "EmptyRemote/.keep",
+		SizeBytes:      0,
+		SHA256Hash:     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+		Version:        1,
+		OriginClientID: "web",
+	})
+	fs.mu.Unlock()
+
+	eng := NewEngine(Config{
+		ClientID:       "dev-win",
+		SyncDir:        dir,
+		MaxUploadCount: 3,
+	}, api.NewClient(ts.URL, "tok", "dev-win"), st, nil)
+
+	if _, err := eng.SyncOnce(ctx); err != nil {
+		t.Fatalf("SyncOnce pull .keep: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(dir, "EmptyRemote")); err != nil || !info.IsDir() {
+		t.Fatalf("expected EmptyRemote dir to be created locally, err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "EmptyRemote", ".keep")); !os.IsNotExist(err) {
+		t.Fatalf("expected .keep file NOT to be downloaded locally, err=%v", err)
+	}
+
+	// Create 4 new files (> MaxUploadCount=3) -> must trigger ErrMassUploadGuardTriggered.
+	for i := 0; i < 4; i++ {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("bulk_%d.txt", i)), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = eng.SyncOnce(ctx)
+	if !errors.Is(err, ErrMassUploadGuardTriggered) {
+		t.Fatalf("expected ErrMassUploadGuardTriggered, got %v", err)
+	}
+}
