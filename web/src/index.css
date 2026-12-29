@@ -330,22 +330,44 @@ samp {
   .sheet-up,
   .fab-pop,
   .backdrop-fade,
-  .menu-pop {
-    animation: none;
+  .menu-pop,
+  .splash-cloud-path,
+  .splash-wordmark {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
   }
 }
 
-@keyframes splashSlide {
-  from {
-    transform: translateX(-100%);
+@keyframes splashDrawCloud {
+  0% {
+    stroke-dashoffset: 100;
   }
-  to {
-    transform: translateX(200%);
+  100% {
+    stroke-dashoffset: 0;
   }
 }
 
-.splash-bar {
-  animation: splashSlide 950ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+@keyframes splashWordmarkIn {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.splash-cloud-path {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: splashDrawCloud 3000ms cubic-bezier(0.4, 0, 0.2, 1) 0ms forwards;
+}
+
+.splash-wordmark {
+  animation: splashWordmarkIn 650ms cubic-bezier(0.2, 0.8, 0.2, 1) 3000ms both;
 }
 
 @media (max-width: 639px) {

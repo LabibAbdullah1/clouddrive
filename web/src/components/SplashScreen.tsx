@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { IconCloud } from '../lib/icons';
 
 const SPLASH_KEY = 'cd_splash_shown';
+const CLOUD_PATH = 'M6.5 18h11a4 4 0 0 0 .5-7.97A5.5 5.5 0 0 0 7.3 8.5 3.75 3.75 0 0 0 6.5 18Z';
 
 export function SplashScreen() {
   const [phase, setPhase] = useState<'visible' | 'fading' | 'done'>(() => {
@@ -14,13 +14,15 @@ export function SplashScreen() {
 
   useEffect(() => {
     if (phase !== 'visible') return;
-    try {
-      sessionStorage.setItem(SPLASH_KEY, '1');
-    } catch {
-      // Ignore storage errors.
-    }
-    const fadeTimer = setTimeout(() => setPhase('fading'), 2700);
-    const doneTimer = setTimeout(() => setPhase('done'), 3000);
+    const fadeTimer = setTimeout(() => {
+      try {
+        sessionStorage.setItem(SPLASH_KEY, '1');
+      } catch {
+        // Ignore storage errors.
+      }
+      setPhase('fading');
+    }, 4300);
+    const doneTimer = setTimeout(() => setPhase('done'), 4750);
     return () => {
       clearTimeout(fadeTimer);
       clearTimeout(doneTimer);
@@ -32,17 +34,28 @@ export function SplashScreen() {
   return (
     <div
       aria-hidden="true"
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center gap-4 bg-[var(--bg)] text-[var(--text)] transition-opacity duration-250 ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center gap-0 bg-[var(--bg)] text-[var(--text)] transition-opacity duration-[450ms] ease-out ${
         phase === 'fading' ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
-      <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent)] text-[var(--accent-text)] shadow-[var(--shadow-overlay)]">
-        <IconCloud size={30} />
+      <svg
+        width={120}
+        height={120}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="text-[var(--accent)]"
+        aria-hidden="true"
+      >
+        <path d={CLOUD_PATH} pathLength={100} className="splash-cloud-path" />
+      </svg>
+
+      <span className="splash-wordmark -mt-4 text-xl font-semibold tracking-tight text-[var(--text)]">
+        CloudDrive
       </span>
-      <span className="text-base font-semibold tracking-tight">CloudDrive</span>
-      <div className="relative h-1 w-28 overflow-hidden rounded-full bg-[var(--border)]">
-        <div className="splash-bar absolute inset-y-0 left-0 w-1/2 rounded-full bg-[var(--accent)]" />
-      </div>
     </div>
   );
 }
