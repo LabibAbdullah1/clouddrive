@@ -13,6 +13,7 @@
     <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-2E7D32" alt="Platform" />
     <img src="https://img.shields.io/badge/CGO-Disabled%20(Static%20Binary)-455A64" alt="CGO" />
     <a href="docs/audit-report.md"><img src="https://img.shields.io/badge/Security-2FA%20TOTP%20%7C%20bcrypt%20%7C%20DPAPI-1565C0" alt="Security" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT" /></a>
   </p>
 </div>
 
@@ -171,3 +172,9 @@ $env:CGO_ENABLED="0"; $env:GOOS="windows"; $env:GOARCH="amd64"
 go build -trimpath -ldflags="-s -w" -o bin/clouddrive.exe ./client/cmd/client
 go build -trimpath -ldflags="-H windowsgui -s -w" -o bin/clouddrive-tray.exe ./client/cmd/tray
 ```
+
+---
+
+## Lisensi
+
+Proyek ini dirilis di bawah lisensi [MIT](LICENSE).
